@@ -1,0 +1,12 @@
+# Ignore local secrets, service account keys, and build outputs
+.env
+.env.local
+.env.*.local
+*service-account*.json
+*firebase-adminsdk*.json
+.firebase/
+firebase-debug.log
+node_modules/
+dist/
+*.keystore
+*.jks

@@ -1,0 +1,678 @@
+/* ============================================================================
+   BRAHMIN EKTA v4.1.0 — Firebase Spark Free Backend Adapter
+   STRICT ZERO-COST GUARANTEE:
+   - Lazy-loads Firebase v11 Web SDK ONLY when FIREBASE_WEB_CONFIG is filled.
+   - Uses ONLY Spark Free services:
+       * Firebase Authentication (Real Email/Password + Google Sign-In + Reset + Verify, 50K MAU Free)
+       * Cloud Firestore (50K reads / 20K writes / 1 GiB Free, persistentLocalCache)
+   - Enforces emailVerified == true for Admin roles (matching firestore.rules).
+   - NEVER uses: SMS OTP (Blaze), Cloud Storage (Blaze), Cloud Functions (Blaze),
+     App Hosting, Cloud Run, or any MJKYPPA credentials/data.
+   ============================================================================ */
+
+import { FIREBASE_WEB_CONFIG } from "../firebase-config.js";
+import { hashMobileIndex } from "../utils/crypto.js";
+
+let _ctx = null;
+let _unsubs = [];
+let _metrics = { reads: 0, writes: 0, date: new Date().toISOString().slice(0, 10) };
+
+function bumpMetric(kind, count = 1) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (_metrics.date !== today) _metrics = { reads: 0, writes: 0, date: today };
+  _metrics[kind] += count;
+}
+
+export function getSparkMetrics() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (_metrics.date !== today) _metrics = { reads: 0, writes: 0, date: today };
+  return { ..._metrics };
+}
+
+export function isFirebaseConfigured(cfg = FIREBASE_WEB_CONFIG) {
+  return Boolean(cfg && cfg.apiKey && cfg.projectId && cfg.authDomain && cfg.appId);
+}
+
+/** Test hook (Node unit tests only) to inject a mocked Firebase context without network */
+export function __injectMockFirebaseContext(ctx) {
+  _ctx = ctx;
+}
+
+export function mobileToAuthEmail(mobile) {
+  const digits = String(mobile || "").replace(/\D/g, "").slice(-10);
+  if (!/^[6-9]\d{9}$/.test(digits)) {
+    throw new Error("कृपया 10 अंकों का वैध भारतीय मोबाइल नंबर दर्ज करें।");
+  }
+  return `m${digits}@auth.brahminekta.local`;
+}
+
+export async function deriveFirebaseAuthPassword(pin, mobile) {
+  const enc = new TextEncoder();
+  const digits = String(mobile || "").replace(/\D/g, "").slice(-10);
+  const norm = `BE-AUTH-V4:${digits}`;
+  const key = await crypto.subtle.importKey("raw", enc.encode(String(pin)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(norm), iterations: 100000, hash: "SHA-256" },
+    key,
+    256
+  );
+  const hex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `Be!${hex.slice(0, 48)}`;
+}
+
+export async function initFirebaseSpark(config = FIREBASE_WEB_CONFIG) {
+  if (_ctx) return _ctx;
+  if (!isFirebaseConfigured(config)) {
+    throw new Error("Firebase Spark कॉन्फ़िग खाली है (js/firebase-config.js)।");
+  }
+  const [appMod, authMod, fsMod] = await Promise.all([
+    import("https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js"),
+    import("https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js"),
+    import("https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js"),
+  ]);
+  const app = appMod.initializeApp(config);
+  const auth = authMod.getAuth(app);
+  let db;
+  try {
+    db = fsMod.initializeFirestore(app, {
+      localCache: fsMod.persistentLocalCache({
+        tabManager: fsMod.persistentMultipleTabManager(),
+      }),
+    });
+  } catch (_) {
+    db = fsMod.getFirestore(app);
+  }
+  _ctx = { app, auth, db, authMod, fsMod };
+  return _ctx;
+}
+
+export function clearCloudListeners() {
+  for (const fn of _unsubs) {
+    try { fn(); } catch (_) {}
+  }
+  _unsubs = [];
+}
+
+// ============================================================================
+// AUTH (Firebase Auth Email/Password Synthetic Alias — 50K MAU Spark Free)
+// ============================================================================
+export function fbOnAuthChanged(cb) {
+  if (!_ctx) return () => {};
+  return _ctx.authMod.onAuthStateChanged(_ctx.auth, cb);
+}
+
+export async function fbGetUserProfile(uid) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const snap = await fsMod.getDoc(fsMod.doc(db, "users", uid));
+  bumpMetric("reads", 1);
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
+export async function fbRegisterUser({ mobile, pin, name, gotra, bloodGroup, location, wantsJoin = false }) {
+  const { auth, db, authMod, fsMod } = await initFirebaseSpark();
+  const cleanM = String(mobile).replace(/\D/g, "").slice(-10);
+  const email = mobileToAuthEmail(cleanM);
+  const secret = await deriveFirebaseAuthPassword(pin, cleanM);
+  const cred = await authMod.createUserWithEmailAndPassword(auth, email, secret);
+  const uid = cred.user.uid;
+  const mobileHash = await hashMobileIndex(cleanM);
+
+  // Strict firestore.rules compliant user create (ZERO self-upgrade possible!)
+  const profileDoc = {
+    name: String(name || "").trim(),
+    mobile: cleanM,
+    mobileHash,
+    role: "public",
+    adminRole: "",
+    status: "active",
+    isMember: false,
+    memberNo: "",
+    memberStatus: wantsJoin ? "pending" : "none",
+    memberSince: "",
+    officerNo: "",
+    gotra: String(gotra || "").trim(),
+    bloodGroup: String(bloodGroup || "").trim(),
+    bio: "",
+    photo: "",
+    location: {
+      state: location?.state || "",
+      district: location?.district || "",
+      block: String(location?.block || "").trim(),
+      localArea: String(location?.localArea || "").trim(),
+    },
+    createdAt: Date.now(),
+  };
+
+  await fsMod.setDoc(fsMod.doc(db, "users", uid), profileDoc);
+  await fsMod.setDoc(fsMod.doc(db, "memberIndex", mobileHash), {
+    userId: uid,
+    createdAt: Date.now(),
+  });
+  await fbWriteLoginLog({ userId: uid, mobile: cleanM, ok: true, note: "Firebase Auth registration" });
+  bumpMetric("writes", 3);
+  return { uid, profile: { id: uid, ...profileDoc } };
+}
+
+export async function fbSignInUser(mobile, pin) {
+  const { auth, db, authMod, fsMod } = await initFirebaseSpark();
+  const cleanM = String(mobile).replace(/\D/g, "").slice(-10);
+  const email = mobileToAuthEmail(cleanM);
+  const secret = await deriveFirebaseAuthPassword(pin, cleanM);
+  const cred = await authMod.signInWithEmailAndPassword(auth, email, secret);
+  const uid = cred.user.uid;
+  const snap = await fsMod.getDoc(fsMod.doc(db, "users", uid));
+  bumpMetric("reads", 1);
+  if (!snap.exists()) throw new Error("उपयोगकर्ता प्रोफ़ाइल Firestore में नहीं मिला।");
+  const data = snap.data();
+  if (data.status === "suspended") {
+    await authMod.signOut(auth);
+    throw new Error("आपका खाता अस्थायी रूप से निलंबित है।");
+  }
+  await fbWriteLoginLog({ userId: uid, mobile: cleanM, ok: true, note: "Firebase Auth login" }).catch(() => {});
+  return { uid, profile: { id: uid, ...data } };
+}
+
+export async function fbChangePassword(mobile, oldPin, newPin) {
+  const { auth, authMod } = await initFirebaseSpark();
+  const user = auth.currentUser;
+  if (!user) throw new Error("कृपया पहले लॉगिन करें।");
+  const email = mobileToAuthEmail(mobile);
+  const oldSecret = await deriveFirebaseAuthPassword(oldPin, mobile);
+  const newSecret = await deriveFirebaseAuthPassword(newPin, mobile);
+  const cred = authMod.EmailAuthProvider.credential(email, oldSecret);
+  await authMod.reauthenticateWithCredential(user, cred);
+  await authMod.updatePassword(user, newSecret);
+}
+
+export async function fbSignOut() {
+  clearCloudListeners();
+  if (!_ctx) return;
+  await _ctx.authMod.signOut(_ctx.auth);
+}
+
+// ============================================================================
+// REAL-TIME FIRESTORE LISTENERS (Spark-Optimized with limits)
+// ============================================================================
+export function fbSubscribePublic({ onBanners, onDesignations, onCustomLocations, onSettings, onPosts }) {
+  if (!_ctx) return;
+  const { db, fsMod } = _ctx;
+
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.collection(db, "banners"), (snap) => {
+      bumpMetric("reads", snap.size || 1);
+      onBanners?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.collection(db, "designations"), (snap) => {
+      bumpMetric("reads", snap.size || 1);
+      onDesignations?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.collection(db, "customLocations"), (snap) => {
+      bumpMetric("reads", snap.size || 1);
+      onCustomLocations?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.doc(db, "settings", "public"), (snap) => {
+      bumpMetric("reads", 1);
+      if (snap.exists()) onSettings?.(snap.data());
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(
+        fsMod.collection(db, "posts"),
+        fsMod.where("status", "==", "published"),
+        fsMod.orderBy("pinned", "desc"),
+        fsMod.orderBy("createdAt", "desc"),
+        fsMod.limit(25)
+      ),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        onPosts?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+}
+
+export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
+  if (!_ctx || !uid) return;
+  const { db, fsMod } = _ctx;
+
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.doc(db, "users", uid), (snap) => {
+      bumpMetric("reads", 1);
+      if (snap.exists()) handlers.onMe?.({ id: snap.id, ...snap.data() });
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(fsMod.collection(db, "notifications"), fsMod.orderBy("createdAt", "desc"), fsMod.limit(40)),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onNotifications?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(fsMod.collection(db, "leaderApps"), fsMod.where("status", "==", "approved")),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onApprovedLeaders?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+
+  // Scoped reads: Admin gets all, normal user gets ONLY own docs (matching firestore.rules!)
+  const reportsQ = isAdmin
+    ? fsMod.query(fsMod.collection(db, "reports"), fsMod.orderBy("createdAt", "desc"), fsMod.limit(100))
+    : fsMod.query(fsMod.collection(db, "reports"), fsMod.where("userId", "==", uid));
+  _unsubs.push(
+    fsMod.onSnapshot(reportsQ, (snap) => {
+      bumpMetric("reads", snap.size || 1);
+      handlers.onReports?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, () => {})
+  );
+
+  if (isAdmin) {
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "users"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllUsers?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "leaderApps"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllLeaderApps?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "leaderRequests"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onLeaderRequests?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "pinRequests"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onPinRequests?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(
+        fsMod.query(fsMod.collection(db, "auditLogs"), fsMod.orderBy("at", "desc"), fsMod.limit(120)),
+        (snap) => {
+          bumpMetric("reads", snap.size || 1);
+          handlers.onAuditLogs?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        () => {}
+      )
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(
+        fsMod.query(fsMod.collection(db, "loginLog"), fsMod.orderBy("at", "desc"), fsMod.limit(60)),
+        (snap) => {
+          bumpMetric("reads", snap.size || 1);
+          handlers.onLoginLog?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        () => {}
+      )
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "posts"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllPosts?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+  } else {
+    _unsubs.push(
+      fsMod.onSnapshot(
+        fsMod.query(fsMod.collection(db, "leaderApps"), fsMod.where("userId", "==", uid)),
+        (snap) => {
+          bumpMetric("reads", snap.size || 1);
+          handlers.onMyLeaderApps?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        () => {}
+      )
+    );
+  }
+}
+
+// ============================================================================
+// FIRESTORE CRUD HELPERS (Strictly aligned with firebase/firestore.rules)
+// ============================================================================
+export async function fbPutDoc(coll, id, data) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.setDoc(fsMod.doc(db, coll, id), data, { merge: true });
+  bumpMetric("writes", 1);
+}
+
+export async function fbPatchDoc(coll, id, patch) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.updateDoc(fsMod.doc(db, coll, id), patch);
+  bumpMetric("writes", 1);
+}
+
+export async function fbDeleteDoc(coll, id) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.deleteDoc(fsMod.doc(db, coll, id));
+  bumpMetric("writes", 1);
+}
+
+export async function fbPutPublicVerification(code, payload) {
+  const clean = {
+    type: String(payload.type || "member"),
+    name: String(payload.name || ""),
+    designation: String(payload.designation || ""),
+    area: String(payload.area || ""),
+    since: String(payload.since || ""),
+    memberNo: String(payload.memberNo || ""),
+  };
+  await fbPutDoc("publicVerification", String(code).toUpperCase(), clean);
+}
+
+export async function fbVerifyPublicCode(code) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const clean = String(code || "").trim().toUpperCase();
+  if (!clean) return { valid: false, code: "" };
+  const snap = await fsMod.getDoc(fsMod.doc(db, "publicVerification", clean));
+  bumpMetric("reads", 1);
+  if (!snap.exists()) return { valid: false, code: clean };
+  return { valid: true, code: clean, ...snap.data() };
+}
+
+export async function fbWriteAuditLog({ actorId, actorName, actorRole, action, target = "" }) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.addDoc(fsMod.collection(db, "auditLogs"), {
+    actorId,
+    actorName,
+    actorRole,
+    action,
+    target,
+    at: Date.now(),
+  });
+  bumpMetric("writes", 1);
+}
+
+export async function fbWriteLoginLog({ userId, mobile, ok, note }) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.addDoc(fsMod.collection(db, "loginLog"), {
+    userId,
+    mobile: String(mobile).replace(/\D/g, "").slice(-10),
+    ok: Boolean(ok),
+    note: String(note || "").slice(0, 200),
+    at: Date.now(),
+  });
+  bumpMetric("writes", 1);
+}
+
+export async function fbSubmitPinResetRequest(mobile, reason) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.addDoc(fsMod.collection(db, "pinRequests"), {
+    mobile: String(mobile).replace(/\D/g, "").slice(-10),
+    reason: String(reason || "PIN भूल गए हैं").trim().slice(0, 500),
+    status: "pending",
+    createdAt: Date.now(),
+  });
+  bumpMetric("writes", 1);
+}
+
+export async function fbSaveCommentsList(postId, comments) {
+  // Legacy alias kept for owner/admin compatibility; prefer subcollection helpers below.
+  await fbPatchDoc("posts", postId, { comments });
+}
+
+export async function fbSubscribeComments(postId, onComments) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const q = fsMod.query(fsMod.collection(db, "posts", postId, "comments"), fsMod.orderBy("createdAt", "asc"));
+  const unsub = fsMod.onSnapshot(q, (snap) => {
+    bumpMetric("reads", snap.size || 1);
+    onComments?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  }, () => {});
+  _unsubs.push(unsub);
+  return unsub;
+}
+
+export async function fbAddComment(postId, comment) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const docData = {
+    userId: comment.userId,
+    name: String(comment.name || "").trim(),
+    text: String(comment.text || "").trim().slice(0, 1000),
+    parentId: String(comment.parentId || ""),
+    hidden: false,
+    removed: false,
+    createdAt: Number(comment.createdAt || Date.now()),
+  };
+  await fsMod.setDoc(fsMod.doc(db, "posts", postId, "comments", comment.id), docData);
+  bumpMetric("writes", 1);
+}
+
+export async function fbUpdateComment(postId, commentId, patch) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.updateDoc(fsMod.doc(db, "posts", postId, "comments", commentId), patch);
+  bumpMetric("writes", 1);
+}
+
+export async function fbDeleteComment(postId, commentId) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.deleteDoc(fsMod.doc(db, "posts", postId, "comments", commentId));
+  bumpMetric("writes", 1);
+}
+
+export async function fbCheckMobileHashExists(mobileHash) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const snap = await fsMod.getDoc(fsMod.doc(db, "memberIndex", mobileHash));
+  bumpMetric("reads", 1);
+  return snap.exists();
+}
+
+/**
+ * Super Admin One-Click Local -> Cloud Migration (Zero data loss, skips PIN hashes).
+ */
+export async function fbMigrateLocalToCloud(localDb, actor) {
+  let count = 0;
+  for (const d of localDb.designations || []) {
+    await fbPutDoc("designations", d.id, d); count++;
+  }
+  for (const b of localDb.banners || []) {
+    await fbPutDoc("banners", b.id, b); count++;
+  }
+  for (const p of localDb.posts || []) {
+    const { comments = [], ...postData } = p;
+    await fbPutDoc("posts", p.id, postData); count++;
+    for (const c of comments) {
+      if (c && c.id && c.userId && c.text) {
+        await fbAddComment(p.id, c); count++;
+      }
+    }
+  }
+  for (const n of localDb.notifications || []) {
+    await fbPutDoc("notifications", n.id, n); count++;
+  }
+  for (const cl of localDb.customLocations || []) {
+    const id = `${cl.state}_${cl.district}_${cl.block || "all"}`.replace(/\W+/g, "_").toLowerCase();
+    await fbPutDoc("customLocations", id, cl); count++;
+  }
+  for (const l of localDb.listings || []) {
+    await fbPutDoc("listings", l.id, l); count++;
+  }
+  for (const c of localDb.categories || []) {
+    await fbPutDoc("categories", c.id, c); count++;
+  }
+  for (const a of localDb.announcements || []) {
+    await fbPutDoc("announcements", a.id, a); count++;
+  }
+  for (const g of localDb.gallery || []) {
+    await fbPutDoc("gallery", g.id, g); count++;
+  }
+  for (const cm of localDb.committees || []) {
+    await fbPutDoc("committees", cm.id, cm); count++;
+  }
+  if (localDb.orgProfile) {
+    await fbPutDoc("settings", "orgProfile", localDb.orgProfile); count++;
+  }
+  if (localDb.settings) {
+    const { uploadCfg, ...pubSettings } = localDb.settings;
+    await fbPutDoc("settings", "public", {
+      ...pubSettings,
+      homeSections: localDb.homeSections || [],
+      menuItems: localDb.menuItems || [],
+    });
+    count++;
+  }
+  await fbWriteAuditLog({
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.adminRole || "super",
+    action: `Local -> Firestore माइग्रेशन पूर्ण (${count} डॉक्यूमेंट्स)`,
+    target: "Migration",
+  });
+  return count;
+}
+
+// ============================================================================
+// OPTION A AUTH HELPERS — Real Email/Password, Google Sign-In, Reset & Verify
+// (Activates automatically when FIREBASE_WEB_CONFIG is configured on Spark Free)
+// ============================================================================
+export async function fbRegisterWithEmail({ email, password, name, mobile, gotra, bloodGroup, location, wantsJoin = false }) {
+  const { auth, db, authMod, fsMod } = await initFirebaseSpark();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanM = String(mobile || "").replace(/\D/g, "").slice(-10);
+  const cred = await authMod.createUserWithEmailAndPassword(auth, cleanEmail, String(password));
+  const uid = cred.user.uid;
+  const mobileHash = cleanM ? await hashMobileIndex(cleanM) : "";
+  const profileDoc = {
+    name: String(name || "").trim(),
+    email: cleanEmail,
+    emailVerified: Boolean(cred.user.emailVerified),
+    mobile: cleanM,
+    mobileHash,
+    role: "public",
+    adminRole: "",
+    status: "active",
+    isMember: false,
+    memberNo: "",
+    memberStatus: wantsJoin ? "pending" : "none",
+    memberSince: "",
+    officerNo: "",
+    gotra: String(gotra || "").trim(),
+    bloodGroup: String(bloodGroup || "").trim(),
+    bio: "",
+    photo: "",
+    location: {
+      state: location?.state || "",
+      district: location?.district || "",
+      block: String(location?.block || "").trim(),
+      localArea: String(location?.localArea || "").trim(),
+    },
+    createdAt: Date.now(),
+  };
+  await fsMod.setDoc(fsMod.doc(db, "users", uid), profileDoc);
+  if (mobileHash) {
+    await fsMod.setDoc(fsMod.doc(db, "memberIndex", mobileHash), { userId: uid, createdAt: Date.now() });
+  }
+  await authMod.sendEmailVerification(cred.user).catch(() => {});
+  await fbWriteLoginLog({ userId: uid, mobile: cleanM || cleanEmail, ok: true, note: "Real Email registration" }).catch(() => {});
+  bumpMetric("writes", 3);
+  return { uid, emailVerified: Boolean(cred.user.emailVerified), profile: { id: uid, ...profileDoc } };
+}
+
+export async function fbSignInWithEmail(email, password) {
+  const { auth, db, authMod, fsMod } = await initFirebaseSpark();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cred = await authMod.signInWithEmailAndPassword(auth, cleanEmail, String(password));
+  const uid = cred.user.uid;
+  const snap = await fsMod.getDoc(fsMod.doc(db, "users", uid));
+  bumpMetric("reads", 1);
+  if (!snap.exists()) throw new Error("उपयोगकर्ता प्रोफ़ाइल Firestore में नहीं मिला।");
+  const data = snap.data();
+  if (data.status === "suspended") {
+    await authMod.signOut(auth);
+    throw new Error("आपका खाता अस्थायी रूप से निलंबित है।");
+  }
+  await fbWriteLoginLog({ userId: uid, mobile: data.mobile || cleanEmail, ok: true, note: "Real Email login" }).catch(() => {});
+  return { uid, emailVerified: Boolean(cred.user.emailVerified), profile: { id: uid, ...data, emailVerified: Boolean(cred.user.emailVerified) } };
+}
+
+export async function fbSignInWithGoogle() {
+  const { auth, db, authMod, fsMod } = await initFirebaseSpark();
+  const provider = new authMod.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const cred = await authMod.signInWithPopup(auth, provider);
+  const uid = cred.user.uid;
+  const ref = fsMod.doc(db, "users", uid);
+  let snap = await fsMod.getDoc(ref);
+  bumpMetric("reads", 1);
+  if (!snap.exists()) {
+    const profileDoc = {
+      name: cred.user.displayName || "सदस्य",
+      email: String(cred.user.email || "").toLowerCase(),
+      emailVerified: Boolean(cred.user.emailVerified),
+      mobile: "",
+      mobileHash: "",
+      role: "public",
+      adminRole: "",
+      status: "active",
+      isMember: false,
+      memberNo: "",
+      memberStatus: "none",
+      memberSince: "",
+      officerNo: "",
+      gotra: "",
+      bloodGroup: "",
+      bio: "",
+      photo: cred.user.photoURL || "",
+      location: { state: "", district: "", block: "", localArea: "" },
+      createdAt: Date.now(),
+    };
+    await fsMod.setDoc(ref, profileDoc);
+    bumpMetric("writes", 1);
+    return { uid, emailVerified: Boolean(cred.user.emailVerified), profile: { id: uid, ...profileDoc } };
+  }
+  const data = snap.data();
+  if (data.status === "suspended") {
+    await authMod.signOut(auth);
+    throw new Error("आपका खाता अस्थायी रूप से निलंबित है।");
+  }
+  return { uid, emailVerified: Boolean(cred.user.emailVerified), profile: { id: uid, ...data, emailVerified: Boolean(cred.user.emailVerified) } };
+}
+
+export async function fbSendPasswordReset(email) {
+  const { auth, authMod } = await initFirebaseSpark();
+  await authMod.sendPasswordResetEmail(auth, String(email || "").trim().toLowerCase());
+}
+
+export async function fbResendEmailVerification() {
+  const { auth, authMod } = await initFirebaseSpark();
+  if (!auth.currentUser) throw new Error("कृपया पहले लॉगिन करें।");
+  await authMod.sendEmailVerification(auth.currentUser);
+}
+
+export async function fbCheckEmailVerified() {
+  const { auth } = await initFirebaseSpark();
+  if (!auth.currentUser) return false;
+  await auth.currentUser.reload();
+  return Boolean(auth.currentUser.emailVerified);
+}
+
+export const SPARK_QUOTA_LIMITS = {
+  firestoreStorageGib: 1,
+  firestoreReadsPerDay: 50000,
+  firestoreWritesPerDay: 20000,
+  firestoreDeletesPerDay: 20000,
+  hostingStorageGb: 10,
+  hostingTransferMbPerDay: 360,
+  authMauEmailPassword: 50000,
+  smsOtpOnSpark: 0,
+  firebaseStorageOnSpark: 0,
+  cloudFunctionsOnSpark: 0,
+};

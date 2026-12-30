@@ -1,0 +1,56 @@
+{
+  "id": "./?source=pwa",
+  "name": "ब्राह्मण एकता — BRAHMIN EKTA",
+  "short_name": "ब्राह्मण एकता",
+  "description": "अखिल भारतीय ब्राह्मण समाज डिजिटल प्लेटफॉर्म — निःशुल्क सदस्यता, डिजिटल QR ID कार्ड, पदाधिकारी निर्देशिका, नियुक्ति पत्र और सामाजिक संवाद।",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#6B141E",
+  "theme_color": "#6B141E",
+  "lang": "hi-IN",
+  "dir": "ltr",
+  "categories": ["social", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "डिजिटल ID कार्ड",
+      "short_name": "ID कार्ड",
+      "url": "./?screen=idcard",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "पदाधिकारी निर्देशिका",
+      "short_name": "पदाधिकारी",
+      "url": "./?screen=leaders",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Admin Console",
+      "short_name": "Admin",
+      "url": "./#admin",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

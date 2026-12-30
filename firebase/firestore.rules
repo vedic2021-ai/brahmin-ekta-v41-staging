@@ -1,0 +1,319 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myUserExists() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isEmailVerified() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isEmailVerified()
+        && myUserExists()
+        && myUserDoc().adminRole == 'super'
+        && myUserDoc().status == 'active';
+    }
+
+    function isAdmin() {
+      return isEmailVerified()
+        && myUserExists()
+        && myUserDoc().status == 'active'
+        && myUserDoc().adminRole in ['super', 'sub', 'content', 'moderation', 'approval'];
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isApprovedOfficer() {
+      return myUserExists()
+        && myUserDoc().status == 'active'
+        && myUserDoc().role in ['officer', 'admin'];
+    }
+
+    function noSensitiveFields(data) {
+      return !('pin' in data)
+        && !('password' in data)
+        && !('plainPin' in data)
+        && !('secret' in data);
+    }
+
+    // ------------------------------------------------------------------
+    // USERS: strict role protection — NO self-upgrade to member/officer/admin
+    // Non-super admins CANNOT modify or suspend a Super Admin account.
+    // ------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(uid)
+        && noSensitiveFields(request.resource.data)
+        && request.resource.data.role == 'public'
+        && request.resource.data.adminRole == ''
+        && request.resource.data.status == 'active'
+        && request.resource.data.isMember == false
+        && request.resource.data.memberStatus in ['none', 'pending']
+        && (!('memberNo' in request.resource.data) || request.resource.data.memberNo == '')
+        && (!('officerNo' in request.resource.data) || request.resource.data.officerNo == '');
+      allow update: if noSensitiveFields(request.resource.data) && (
+        isSuperAdmin()
+        || (
+          isAdmin()
+          && resource.data.adminRole != 'super'
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['adminRole', 'pinHash'])
+        )
+        || (
+          isOwner(uid)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'role', 'adminRole', 'status', 'isMember', 'memberNo',
+            'officerNo', 'lockedUntil', 'pinAttempts', 'mobileHash', 'pinHash'
+          ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberStatus'])
+            || (resource.data.memberStatus == 'none' && request.resource.data.memberStatus == 'pending')
+          )
+        )
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // MEMBER INDEX (SHA-256 mobile hash): anti-duplicate, no enumeration
+    // ------------------------------------------------------------------
+    match /memberIndex/{mobileHash} {
+      allow get: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['userId', 'createdAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt is number
+        && !exists(/databases/$(database)/documents/memberIndex/$(mobileHash));
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // PUBLIC QR VERIFICATION: minimal non-PII record only (no mobile/email/PIN!)
+    // ------------------------------------------------------------------
+    match /publicVerification/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin()
+        && !('mobile' in request.resource.data)
+        && !('email' in request.resource.data)
+        && !('mobileHash' in request.resource.data)
+        && !('pinHash' in request.resource.data)
+        && noSensitiveFields(request.resource.data);
+    }
+
+    // ------------------------------------------------------------------
+    // LEADER APPLICATIONS
+    // ------------------------------------------------------------------
+    match /leaderApps/{appId} {
+      allow read: if isAdmin() || resource.data.status == 'approved' || (signedIn() && isOwner(resource.data.userId));
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && (!('officerNo' in request.resource.data) || request.resource.data.officerNo == '');
+      allow update: if isAdmin() || (
+        signedIn()
+        && isOwner(resource.data.userId)
+        && resource.data.status in ['pending', 'info']
+        && request.resource.data.status == 'pending'
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['officerNo', 'approvedAt', 'adminNote'])
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // DESIGNATIONS, BANNERS & CUSTOM LOCATIONS (Public read, Admin write)
+    // ------------------------------------------------------------------
+    match /designations/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /banners/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /customLocations/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /listings/{id} {
+      allow read: if isAdmin() || (resource.data.published == true && resource.data.status == 'approved');
+      allow write: if isAdmin();
+    }
+    match /categories/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /announcements/{id} {
+      allow read: if isAdmin() || resource.data.active == true;
+      allow write: if isAdmin();
+    }
+    match /gallery/{id} {
+      allow read: if isAdmin() || resource.data.active == true;
+      allow write: if isAdmin();
+    }
+    match /committees/{id} {
+      allow read: if isAdmin() || resource.data.active == true;
+      allow write: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // POSTS & COMMENTS
+    // Officers/Admins create posts; signed-in users may ONLY update likes/reports lists.
+    // ------------------------------------------------------------------
+    match /posts/{postId} {
+      allow read: if resource.data.status == 'published' || isAdmin() || (signedIn() && isOwner(resource.data.authorId));
+      allow create: if isApprovedOfficer()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status in ['pending', 'published']
+        && (!('pinned' in request.resource.data) || request.resource.data.pinned == false || isAdmin());
+      allow update: if isAdmin()
+        || (
+          signedIn()
+          && isOwner(resource.data.authorId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pinned', 'status'])
+        )
+        || (
+          signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'reports'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes']) || request.resource.data.likes is list)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reports']) || request.resource.data.reports is list)
+        );
+      allow delete: if isAdmin() || (signedIn() && isOwner(resource.data.authorId));
+
+      match /comments/{commentId} {
+        allow read: if signedIn() || resource.data.hidden == false;
+        allow create: if signedIn()
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.hidden == false
+          && request.resource.data.removed == false
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000;
+        allow update, delete: if isAdmin() || (signedIn() && isOwner(resource.data.userId));
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // NOTIFICATIONS (Targeted broadcasts)
+    // ------------------------------------------------------------------
+    match /notifications/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (
+          signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
+          && request.resource.data.readBy is list
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // COMPLAINTS / REPORTS
+    // ------------------------------------------------------------------
+    match /reports/{id} {
+      allow read: if isAdmin() || (signedIn() && isOwner(resource.data.userId));
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // LEADER SUPPORT REQUESTS
+    // ------------------------------------------------------------------
+    match /leaderRequests/{id} {
+      allow read: if isAdmin() || (signedIn() && isOwner(resource.data.userId));
+      allow create: if isApprovedOfficer()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // PIN RESET REQUESTS: hardened schema + size guards
+    // ------------------------------------------------------------------
+    match /pinRequests/{id} {
+      allow read: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['mobile', 'reason', 'status', 'createdAt'])
+        && request.resource.data.mobile is string
+        && request.resource.data.mobile.matches('^[6-9][0-9]{9}$')
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 5
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt is number;
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // SETTINGS & STATS
+    // ------------------------------------------------------------------
+    match /settings/public {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+    match /settings/orgProfile {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /settings/stats {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /settings/admin {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // ROLE PERMISSIONS MATRIX
+    // ------------------------------------------------------------------
+    match /rolePerms/{role} {
+      allow read: if isAdmin();
+      allow write: if isSuperAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // AUDIT LOGS: APPEND-ONLY, TAMPER-EVIDENT (No updates/deletes ever!)
+    // ------------------------------------------------------------------
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && noSensitiveFields(request.resource.data)
+        && request.resource.data.actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // LOGIN LOGS: Admin read only, append-only, actor must match uid
+    // ------------------------------------------------------------------
+    match /loginLog/{id} {
+      allow read: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && noSensitiveFields(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Default DENY everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

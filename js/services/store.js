@@ -1,0 +1,1706 @@
+/* ============================================================================
+   BRAHMIN EKTA v4.0.0 — Central Reactive Dual-Mode Store
+   - Dual-Mode Architecture:
+       * CLOUD MODE (when js/firebase-config.js is configured):
+         Real Firebase Spark Free Auth + Cloud Firestore onSnapshot live sync.
+         Firestore is the SINGLE SOURCE OF TRUTH for roles & adminRole.
+         Client-side First Super Admin setup is HARD-BLOCKED in Cloud Mode.
+       * LOCAL MODE (when js/firebase-config.js is empty):
+         Honest Standalone Local Storage mode (NO fake cloud sync claims!).
+   - Real Web Crypto PBKDF2-SHA256 PIN hashing (ZERO plain-text PINs)
+   - 5-attempt lockout with 15-min timer (local UX guard in Cloud Mode;
+     real brute-force limiting handled by Firebase Auth rate limits)
+   - Full Admin RBAC + Inline CRUD + Audit Log + CSV/JSON Backup & Restore
+     + One-Click Local -> Cloud Migration + Spark 80% Quota Monitor
+   ============================================================================ */
+
+import {
+  hashPin,
+  verifyPinHash,
+  hashMobileIndex,
+  cleanMobile,
+  isValidMobile,
+  validatePin,
+  uid,
+  MAX_PIN_ATTEMPTS,
+  LOCKOUT_MS,
+} from "../utils/crypto.js";
+import {
+  ADMIN_ROLES,
+  SEED_DESIGNATIONS,
+  SEED_BANNERS,
+  SEED_POSTS,
+  SEED_NOTIFICATIONS,
+  SEED_SETTINGS,
+  SEED_ORG_PROFILE,
+  SEED_COMMITTEES,
+  SEED_CATEGORIES,
+  SEED_LISTINGS,
+  SEED_ANNOUNCEMENTS,
+  SEED_GALLERY,
+  SEED_HOME_SECTIONS,
+  SEED_MENU_ITEMS,
+} from "../data/seed.js";
+import { formatLocation } from "../data/india-locations.js";
+import {
+  isFirebaseConfigured,
+  initFirebaseSpark,
+  clearCloudListeners,
+  fbOnAuthChanged,
+  fbGetUserProfile,
+  fbRegisterUser,
+  fbSignInUser,
+  fbChangePassword,
+  fbSignOut,
+  fbSubscribePublic,
+  fbSubscribeUser,
+  fbSubscribeComments,
+  fbAddComment,
+  fbUpdateComment,
+  fbDeleteComment,
+  fbPutDoc,
+  fbPatchDoc,
+  fbDeleteDoc,
+  fbPutPublicVerification,
+  fbVerifyPublicCode,
+  fbWriteAuditLog,
+  fbSubmitPinResetRequest,
+  fbMigrateLocalToCloud,
+  getSparkMetrics,
+  SPARK_QUOTA_LIMITS,
+} from "./firebase-adapter.js";
+
+const STORAGE_KEY = "brahmin_ekta_db_v2";
+const SESSION_KEY = "brahmin_ekta_session_v2";
+const CLOUD_LOCK_KEY = "brahmin_ekta_cloud_locks_v4";
+
+let listeners = new Set();
+let db = null;
+let session = { userId: null, view: "user", screen: "home", adminMod: "dashboard", params: {} };
+let cloudStatus = {
+  mode: isFirebaseConfigured() ? "cloud" : "local",
+  state: isFirebaseConfigured() ? "initializing" : "standalone",
+  online: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+  lastSyncAt: 0,
+  error: "",
+};
+
+let _authUnsub = null;
+let _commentSubs = new Set();
+let _cloudTestOverride = null; // Node unit test override for isCloudMode
+
+export { getSparkMetrics, SPARK_QUOTA_LIMITS };
+
+export function __setCloudModeOverride(val) {
+  _cloudTestOverride = val;
+  cloudStatus.mode = isCloudMode() ? "cloud" : "local";
+}
+
+export function isCloudMode() {
+  if (_cloudTestOverride !== null) return Boolean(_cloudTestOverride);
+  return isFirebaseConfigured();
+}
+
+export function getCloudStatus() {
+  return { ...cloudStatus, mode: isCloudMode() ? "cloud" : "local", metrics: getSparkMetrics() };
+}
+
+export function setOnlineStatus(online) {
+  cloudStatus.online = Boolean(online);
+  if (cloudStatus.online && isCloudMode() && cloudStatus.state === "offline") {
+    cloudStatus.state = "connected";
+    cloudStatus.error = "";
+  } else if (!cloudStatus.online && isCloudMode()) {
+    cloudStatus.state = "offline";
+  }
+  emit(false);
+}
+
+function emit(persist = true) {
+  if (persist) save();
+  for (const fn of listeners) fn(db, session);
+}
+
+export function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getDb() { return db; }
+export function getSession() { return session; }
+
+function readLocalStorage(key) {
+  try { return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null; }
+  catch { return null; }
+}
+
+function writeLocalStorage(key, val) {
+  try { if (typeof localStorage !== "undefined") localStorage.setItem(key, val); }
+  catch (e) { console.warn("LocalStorage quota warning:", e); }
+}
+
+export function save() {
+  // In Cloud Mode, localStorage is ONLY a lightweight cache (never primary DB for roles/PINs).
+  try {
+    if (isCloudMode()) {
+      const safeSession = { ...session, view: session.view === "admin" ? "user" : session.view };
+      writeLocalStorage(SESSION_KEY, JSON.stringify(safeSession));
+      writeLocalStorage(STORAGE_KEY, JSON.stringify(db));
+    } else {
+      writeLocalStorage(STORAGE_KEY, JSON.stringify(db));
+      writeLocalStorage(SESSION_KEY, JSON.stringify(session));
+    }
+  } catch (e) {
+    console.warn("Save warning:", e);
+  }
+}
+
+export function estimateStorageUsage() {
+  try {
+    const raw = readLocalStorage(STORAGE_KEY) || "";
+    const bytes = new Blob([raw]).size;
+    return {
+      bytes,
+      kb: (bytes / 1024).toFixed(1),
+      mb: (bytes / (1024 * 1024)).toFixed(2),
+      maxMbLocal: 5.0,
+      pctLocal: Math.min(100, Math.round((bytes / (5 * 1024 * 1024)) * 100)),
+      docsApprox:
+        (db?.users?.length || 0) +
+        (db?.posts?.length || 0) +
+        (db?.banners?.length || 0) +
+        (db?.leaderApps?.length || 0) +
+        (db?.reports?.length || 0) +
+        (db?.notifications?.length || 0),
+    };
+  } catch {
+    return { bytes: 0, kb: "0", mb: "0.00", maxMbLocal: 5.0, pctLocal: 0, docsApprox: 0 };
+  }
+}
+
+async function buildInitialDb() {
+  return {
+    version: 5,
+    nextMemberSeq: 1,
+    nextOfficerSeq: 1,
+    nextReportSeq: 1,
+    users: [],
+    mobileIndex: {},
+    orgProfile: structuredClone(SEED_ORG_PROFILE),
+    committees: structuredClone(SEED_COMMITTEES),
+    designations: structuredClone(SEED_DESIGNATIONS),
+    customLocations: [],
+    leaderApps: [],
+    leaderRequests: [],
+    categories: structuredClone(SEED_CATEGORIES),
+    listings: structuredClone(SEED_LISTINGS),
+    banners: structuredClone(SEED_BANNERS),
+    posts: structuredClone(SEED_POSTS),
+    announcements: structuredClone(SEED_ANNOUNCEMENTS),
+    gallery: structuredClone(SEED_GALLERY),
+    homeSections: structuredClone(SEED_HOME_SECTIONS),
+    menuItems: structuredClone(SEED_MENU_ITEMS),
+    notifications: structuredClone(SEED_NOTIFICATIONS),
+    reports: [],
+    pinRequests: [],
+    loginLog: [],
+    auditLogs: [
+      { id: uid("au"), actorName: "System", actorRole: "system", action: "ब्राह्मण एकता v4.1.0 प्रारंभ हुआ (Separate User & Admin Control Center)", target: "Database", at: Date.now() },
+    ],
+    rolePerms: Object.fromEntries(
+      Object.entries(ADMIN_ROLES).map(([k, v]) => [k, v.mods ? [...v.mods] : ["*"]])
+    ),
+    settings: structuredClone(SEED_SETTINGS),
+  };
+}
+
+function getCloudLockMap() {
+  try { return JSON.parse(readLocalStorage(CLOUD_LOCK_KEY) || "{}"); }
+  catch { return {}; }
+}
+function saveCloudLockMap(map) {
+  writeLocalStorage(CLOUD_LOCK_KEY, JSON.stringify(map));
+}
+
+function markSynced() {
+  cloudStatus.lastSyncAt = Date.now();
+  cloudStatus.state = cloudStatus.online ? "connected" : "offline";
+  cloudStatus.error = "";
+}
+
+function reportCloudErr(err) {
+  cloudStatus.error = err?.message || String(err || "Cloud sync error");
+  console.warn("[BRAHMIN EKTA Cloud Sync]:", cloudStatus.error);
+  emit(false);
+}
+
+function runCloud(promise) {
+  if (!isCloudMode()) return Promise.resolve();
+  return promise
+    .then(() => { markSynced(); emit(true); })
+    .catch((err) => { reportCloudErr(err); });
+}
+
+function upsertById(arr, item) {
+  const idx = arr.findIndex((x) => x.id === item.id);
+  if (idx >= 0) arr[idx] = { ...arr[idx], ...item };
+  else arr.push(item);
+}
+
+function bindCloudSubscriptions() {
+  clearCloudListeners();
+  _commentSubs.clear();
+
+  fbSubscribePublic({
+    onBanners: (list) => {
+      if (list.length) db.banners = list;
+      markSynced(); emit(true);
+    },
+    onDesignations: (list) => {
+      if (list.length) db.designations = list;
+      markSynced(); emit(true);
+    },
+    onCustomLocations: (list) => {
+      db.customLocations = list;
+      markSynced(); emit(true);
+    },
+    onSettings: (s) => {
+      db.settings = { ...db.settings, ...s };
+      markSynced(); emit(true);
+    },
+    onPosts: (list) => {
+      // Preserve loaded subcollection comments per post
+      const prevMap = new Map((db.posts || []).map((p) => [p.id, p.comments || []]));
+      db.posts = list.map((p) => ({
+        ...p,
+        likes: Array.isArray(p.likes) ? p.likes : [],
+        reports: Array.isArray(p.reports) ? p.reports : [],
+        comments: Array.isArray(p.comments) && p.comments.length ? p.comments : (prevMap.get(p.id) || []),
+      }));
+      markSynced(); emit(true);
+    },
+  });
+
+  if (_authUnsub) { try { _authUnsub(); } catch (_) {} }
+  _authUnsub = fbOnAuthChanged(async (fbUser) => {
+    if (!fbUser) {
+      session.userId = null;
+      if (session.view === "admin") session.view = "user";
+      markSynced(); emit(true);
+      return;
+    }
+    try {
+      const profile = await fbGetUserProfile(fbUser.uid);
+      if (!profile || profile.status === "suspended") {
+        await fbSignOut();
+        session.userId = null;
+        session.view = "user";
+        emit(true);
+        return;
+      }
+      upsertById(db.users, profile);
+      session.userId = profile.id;
+      const isAdm = canAccessAdmin(profile);
+      fbSubscribeUser(profile.id, isAdm, {
+        onMe: (me) => { upsertById(db.users, me); markSynced(); emit(true); },
+        onNotifications: (list) => { db.notifications = list; markSynced(); emit(true); },
+        onApprovedLeaders: (list) => {
+          const others = db.leaderApps.filter((a) => a.status !== "approved");
+          db.leaderApps = [...list, ...others.filter((o) => !list.some((l) => l.id === o.id))];
+          markSynced(); emit(true);
+        },
+        onMyLeaderApps: (list) => {
+          const approved = db.leaderApps.filter((a) => a.status === "approved");
+          db.leaderApps = [...list, ...approved.filter((a) => !list.some((x) => x.id === a.id))];
+          markSynced(); emit(true);
+        },
+        onReports: (list) => { db.reports = list; markSynced(); emit(true); },
+        onAllUsers: (list) => { db.users = list; markSynced(); emit(true); },
+        onAllLeaderApps: (list) => { db.leaderApps = list; markSynced(); emit(true); },
+        onLeaderRequests: (list) => { db.leaderRequests = list; markSynced(); emit(true); },
+        onPinRequests: (list) => { db.pinRequests = list; markSynced(); emit(true); },
+        onAuditLogs: (list) => { db.auditLogs = list; markSynced(); emit(true); },
+        onLoginLog: (list) => { db.loginLog = list; markSynced(); emit(true); },
+        onAllPosts: (list) => {
+          const prevMap = new Map((db.posts || []).map((p) => [p.id, p.comments || []]));
+          db.posts = list.map((p) => ({
+            ...p,
+            likes: Array.isArray(p.likes) ? p.likes : [],
+            reports: Array.isArray(p.reports) ? p.reports : [],
+            comments: Array.isArray(p.comments) && p.comments.length ? p.comments : (prevMap.get(p.id) || []),
+          }));
+          markSynced(); emit(true);
+        },
+      });
+      markSynced(); emit(true);
+    } catch (err) {
+      reportCloudErr(err);
+    }
+  });
+}
+
+export function subscribePostComments(postId) {
+  if (!isCloudMode() || !postId || _commentSubs.has(postId)) return;
+  _commentSubs.add(postId);
+  fbSubscribeComments(postId, (comments) => {
+    const p = db.posts.find((x) => x.id === postId);
+    if (p) {
+      p.comments = comments;
+      markSynced(); emit(false);
+    }
+  }).catch((err) => {
+    _commentSubs.delete(postId);
+    reportCloudErr(err);
+  });
+}
+
+export function hasSuperAdmin() {
+  return Boolean(db && Array.isArray(db.users) && db.users.some((u) => u.adminRole === "super"));
+}
+
+export async function setupFirstSuperAdmin({ name, mobile, pin, confirmPin, location }) {
+  // CRITICAL SECURITY RULE: In Cloud Mode, client-side Super Admin creation is HARD-BLOCKED!
+  if (isCloudMode()) {
+    throw new Error(
+      "⛔ सुरक्षा नियम: Cloud Mode में वेब फ़ॉर्म से Super Admin नहीं बनाया जा सकता। कृपया Firebase Console -> Firestore -> users/{uid} में adminRole: 'super' सेट करें (देखें docs/PHASE3_MANUAL_FIREBASE_SETUP.md)।"
+    );
+  }
+  if (hasSuperAdmin()) {
+    throw new Error("Super Admin पहले से स्थापित है। कृपया सामान्य Admin Login करें।");
+  }
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय मोबाइल नंबर दर्ज करें।");
+  if (!String(name || "").trim() || name.trim().length < 2) throw new Error("कृपया पूरा नाम दर्ज करें।");
+  if (!location?.state || !location?.district) throw new Error("कृपया राज्य और जिला चुनें।");
+  const pinErr = validatePin(pin, confirmPin, m);
+  if (pinErr) throw new Error(pinErr);
+
+  const mHash = await hashMobileIndex(m);
+  const pHash = await hashPin(pin);
+  const id = uid("adm");
+  const adminUser = {
+    id,
+    name: name.trim(),
+    mobile: m,
+    mobileHash: mHash,
+    pinHash: pHash,
+    role: "admin",
+    adminRole: "super",
+    status: "active",
+    isMember: true,
+    memberNo: `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}`,
+    memberStatus: "approved",
+    memberSince: new Date().toLocaleDateString("en-IN"),
+    gotra: "",
+    bloodGroup: "",
+    bio: "प्रथम मुख्य प्रशासक, ब्राह्मण एकता",
+    photo: "",
+    location: {
+      state: location.state,
+      district: location.district,
+      block: String(location.block || "").trim(),
+      localArea: String(location.localArea || "").trim(),
+    },
+    pinAttempts: 0,
+    lockedUntil: 0,
+    createdAt: Date.now(),
+  };
+  db.users.push(adminUser);
+  db.mobileIndex[mHash] = id;
+  addAudit("प्रथम Super Admin खाता स्थापित किया गया", adminUser.name);
+  session.userId = id;
+  session.view = "admin";
+  session.adminMod = "dashboard";
+  emit();
+  return adminUser;
+}
+
+export async function initStore() {
+  try {
+    const raw = readLocalStorage(STORAGE_KEY);
+    if (raw) db = JSON.parse(raw);
+    const rawSes = readLocalStorage(SESSION_KEY);
+    if (rawSes) session = { ...session, ...JSON.parse(rawSes) };
+  } catch (e) {
+    console.warn("Failed reading saved local state:", e);
+  }
+  if (!db || !Array.isArray(db.users)) {
+    db = await buildInitialDb();
+    save();
+  }
+  // Ensure defaults exist on older v2/v3/v4 caches
+  db.customLocations = db.customLocations || [];
+  db.orgProfile = { ...structuredClone(SEED_ORG_PROFILE), ...(db.orgProfile || {}) };
+  if (!Array.isArray(db.committees)) db.committees = structuredClone(SEED_COMMITTEES);
+  if (!Array.isArray(db.categories)) db.categories = structuredClone(SEED_CATEGORIES);
+  if (!Array.isArray(db.listings)) db.listings = structuredClone(SEED_LISTINGS);
+  if (!Array.isArray(db.announcements)) db.announcements = structuredClone(SEED_ANNOUNCEMENTS);
+  if (!Array.isArray(db.gallery)) db.gallery = structuredClone(SEED_GALLERY);
+  if (!Array.isArray(db.homeSections)) db.homeSections = structuredClone(SEED_HOME_SECTIONS);
+  if (!Array.isArray(db.menuItems)) db.menuItems = structuredClone(SEED_MENU_ITEMS);
+  db.rolePerms = db.rolePerms || Object.fromEntries(
+    Object.entries(ADMIN_ROLES).map(([k, v]) => [k, v.mods ? [...v.mods] : ["*"]])
+  );
+  db.settings = { ...structuredClone(SEED_SETTINGS), ...(db.settings || {}) };
+
+  if (isCloudMode()) {
+    cloudStatus.mode = "cloud";
+    cloudStatus.state = "initializing";
+    try {
+      await initFirebaseSpark();
+      bindCloudSubscriptions();
+      cloudStatus.state = cloudStatus.online ? "connected" : "offline";
+      cloudStatus.error = "";
+    } catch (err) {
+      cloudStatus.state = "error";
+      cloudStatus.error = err?.message || "Firebase प्रारंभ करने में त्रुटि";
+      console.warn("[BRAHMIN EKTA Firebase init]:", cloudStatus.error);
+    }
+  } else {
+    cloudStatus.mode = "local";
+    cloudStatus.state = "standalone";
+    if (session.userId && !db.users.some((u) => u.id === session.userId)) {
+      session.userId = null;
+      session.view = "user";
+      session.screen = "login";
+    }
+  }
+
+  if (!session.userId && !["splash", "login", "verify", "adminlogin"].includes(session.screen)) {
+    session.screen = "splash";
+  }
+  return { db, session };
+}
+
+/** Normalize any URL hash (#admin, #admin/, #Admin, #admin?ref=1, #admin/users, #verify?code=...) */
+export function parseHashRoute(rawHash = "") {
+  const raw = String(rawHash || "").trim();
+  const noHash = raw.startsWith("#") ? raw.slice(1) : raw;
+  const [pathPart = "", queryPart = ""] = noHash.split("?");
+  const path = pathPart.toLowerCase().replace(/^\/+/, "").replace(/\/+$/, "");
+  const query = new URLSearchParams(queryPart);
+  return { path, query };
+}
+
+export function isAdminHash(rawHash = "") {
+  const { path } = parseHashRoute(rawHash);
+  return path === "admin" || path.startsWith("admin/");
+}
+
+function clearHashToRoot() {
+  if (typeof window !== "undefined" && window.location?.hash) {
+    try {
+      window.history.pushState(null, "", window.location.pathname + window.location.search);
+    } catch (_) {
+      try { window.location.hash = ""; } catch (__) {}
+    }
+  }
+}
+
+export function resetDemoDatabase() {
+  if (isCloudMode()) {
+    throw new Error("Cloud Mode में संपूर्ण डेटाबेस रीसेट यहाँ से बंद है। कृपया Firebase Console या Backup Restore इस्तेमाल करें।");
+  }
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SESSION_KEY);
+  } catch (_) {}
+  return initStore().then(() => {
+    session = { userId: null, view: "user", screen: "login", adminMod: "dashboard", params: {} };
+    emit();
+  });
+}
+
+// Navigation helpers
+export function navigate(screen, params = {}, view = null) {
+  if (view) session.view = view;
+  session.screen = screen;
+  session.params = params;
+  emit();
+  if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: "smooth" });
+}
+
+export function setView(view) {
+  session.view = view;
+  if (view === "admin" && !canAccessAdmin(currentUser())) {
+    session.view = "user";
+    session.screen = "adminlogin";
+  }
+  if (session.view === "user" && session.screen === "adminlogin") {
+    session.screen = currentUser() ? "home" : "splash";
+  }
+  if (session.view === "user" && typeof window !== "undefined" && isAdminHash(window.location?.hash)) {
+    clearHashToRoot();
+  }
+  emit();
+}
+
+export function setAdminMod(mod, params = {}) {
+  const u = currentUser();
+  if (!canAccessAdmin(u)) {
+    session.view = "user";
+    session.screen = "adminlogin";
+    emit();
+    return;
+  }
+  session.adminMod = mod;
+  session.view = "admin";
+  session.params = params;
+  emit();
+}
+
+export function currentUser() {
+  return db?.users?.find((u) => u.id === session.userId) || null;
+}
+
+export function userById(id) {
+  return db?.users?.find((u) => u.id === id) || null;
+}
+
+export function isMember(u) {
+  return Boolean(u && u.isMember && u.memberStatus === "approved");
+}
+
+export function approvedLeaderApp(u) {
+  if (!u) return null;
+  return db.leaderApps.find((a) => a.userId === u.id && a.status === "approved") || null;
+}
+
+export function isOfficer(u) {
+  return Boolean(u && (u.role === "officer" || u.role === "admin") && approvedLeaderApp(u));
+}
+
+export function canCreatePost(u) {
+  if (!u) return false;
+  return u.role === "admin" || Boolean(approvedLeaderApp(u));
+}
+
+export function canAccessAdmin(u) {
+  return Boolean(u && u.adminRole && ADMIN_ROLES[u.adminRole]);
+}
+
+export function hasAdminMod(u, modId) {
+  if (!canAccessAdmin(u)) return false;
+  if (u.adminRole === "super") return true;
+  const list = db.rolePerms?.[u.adminRole] || ADMIN_ROLES[u.adminRole]?.mods || [];
+  return list.includes("*") || list.includes(modId);
+}
+
+export function addAudit(action, target = "") {
+  const actor = currentUser();
+  const entry = {
+    id: uid("au"),
+    actorId: actor?.id || "system",
+    actorName: actor?.name || "System",
+    actorRole: actor?.adminRole || actor?.role || "system",
+    action,
+    target,
+    at: Date.now(),
+  };
+  db.auditLogs.unshift(entry);
+  if (db.auditLogs.length > 300) db.auditLogs.length = 300;
+  if (isCloudMode() && actor && canAccessAdmin(actor)) {
+    runCloud(fbWriteAuditLog(entry));
+  }
+}
+
+export function addNotification(title, body, target = "all", kind = "info") {
+  const n = {
+    id: uid("nt"),
+    title,
+    body,
+    target,
+    kind,
+    createdAt: Date.now(),
+    readBy: [],
+  };
+  db.notifications.unshift(n);
+  if (isCloudMode() && canAccessAdmin(currentUser())) {
+    runCloud(fbPutDoc("notifications", n.id, n));
+  }
+  return n;
+}
+
+export function unreadNotifCount(u) {
+  if (!u) return 0;
+  return db.notifications.filter((n) => isNotifForUser(n, u) && !(n.readBy || []).includes(u.id)).length;
+}
+
+export function isNotifForUser(n, u) {
+  if (!u) return false;
+  const t = n.target || "all";
+  if (t === "all") return true;
+  if (t === `user:${u.id}`) return true;
+  if (t.startsWith("state:")) return u.location?.state === t.slice(6);
+  if (t.startsWith("district:")) return u.location?.district === t.slice(9);
+  if (t.startsWith("role:")) {
+    const r = t.slice(5);
+    return r === "member" ? isMember(u) : r === "officer" ? isOfficer(u) : u.role === r;
+  }
+  return false;
+}
+
+export function markAllNotifsRead() {
+  const u = currentUser();
+  if (!u) return;
+  for (const n of db.notifications) {
+    n.readBy = Array.isArray(n.readBy) ? n.readBy : [];
+    if (isNotifForUser(n, u) && !n.readBy.includes(u.id)) {
+      n.readBy.push(u.id);
+      if (isCloudMode()) runCloud(fbPatchDoc("notifications", n.id, { readBy: [...n.readBy] }));
+    }
+  }
+  emit();
+}
+
+// ============================================================================
+// AUTHENTICATION (Dual-Mode: Firebase Auth Spark OR Local PBKDF2-SHA256)
+// ============================================================================
+export async function lookupMobile(mobile) {
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("कृपया 10 अंकों का वैध भारतीय मोबाइल नंबर दर्ज करें।");
+  // Privacy: in Cloud Mode unauthenticated users cannot enumerate memberIndex; send cleanly to PIN screen.
+  if (isCloudMode()) {
+    const locks = getCloudLockMap();
+    return { mobile: m, exists: true, user: { name: "", lockedUntil: locks[m]?.lockedUntil || 0 }, cloudPrivacyMode: true };
+  }
+  const mHash = await hashMobileIndex(m);
+  const existingId = db.mobileIndex?.[mHash];
+  const user = existingId ? userById(existingId) : db.users.find((u) => cleanMobile(u.mobile) === m);
+  return { mobile: m, exists: Boolean(user), user: user || null };
+}
+
+export async function loginWithPin(mobile, pin) {
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय मोबाइल नंबर दर्ज करें।");
+
+  if (isCloudMode()) {
+    const locks = getCloudLockMap();
+    const rec = locks[m] || { attempts: 0, lockedUntil: 0 };
+    if (rec.lockedUntil && rec.lockedUntil > Date.now()) {
+      throw new Error("सुरक्षा कारणों से स्थानीय लॉक सक्रिय है। कृपया कुछ समय बाद प्रयास करें।");
+    }
+    try {
+      const res = await fbSignInUser(m, pin);
+      delete locks[m];
+      saveCloudLockMap(locks);
+      upsertById(db.users, res.profile);
+      session.userId = res.uid;
+      session.view = "user";
+      session.screen = "home";
+      markSynced();
+      emit();
+      return res.profile;
+    } catch (err) {
+      const code = err?.code || "";
+      if (["auth/invalid-credential", "auth/wrong-password"].includes(code)) {
+        rec.attempts = (rec.attempts || 0) + 1;
+        if (rec.attempts >= MAX_PIN_ATTEMPTS) {
+          rec.lockedUntil = Date.now() + LOCKOUT_MS;
+          rec.attempts = 0;
+          locks[m] = rec;
+          saveCloudLockMap(locks);
+          throw new Error("लगातार 5 गलत प्रयास। सुरक्षा के लिए 15 मिनट का अस्थायी लॉक लगा।");
+        }
+        locks[m] = rec;
+        saveCloudLockMap(locks);
+        throw new Error(`गलत PIN! शेष प्रयास: ${MAX_PIN_ATTEMPTS - rec.attempts}`);
+      }
+      if (code === "auth/user-not-found") {
+        throw new Error("यह मोबाइल नंबर पंजीकृत नहीं है। कृपया नया पंजीकरण करें।");
+      }
+      if (code === "auth/too-many-requests") {
+        throw new Error("Firebase सुरक्षा: बहुत अधिक गलत प्रयास। कृपया कुछ देर बाद प्रयास करें।");
+      }
+      throw err;
+    }
+  }
+
+  const info = await lookupMobile(m);
+  if (!info.user) throw new Error("यह मोबाइल नंबर पंजीकृत नहीं है। कृपया नया पंजीकरण करें।");
+  const u = info.user;
+  if (u.status === "suspended") throw new Error("आपका खाता अस्थायी रूप से निलंबित है। कृपया सहायता केंद्र से संपर्क करें।");
+  if (u.lockedUntil && u.lockedUntil > Date.now()) {
+    throw new Error("सुरक्षा कारणों से खाता लॉक है। कृपया कुछ समय बाद प्रयास करें।");
+  }
+
+  const ok = await verifyPinHash(pin, u.pinHash);
+  if (!ok) {
+    u.pinAttempts = (u.pinAttempts || 0) + 1;
+    let note = `गलत PIN प्रयास (${u.pinAttempts}/${MAX_PIN_ATTEMPTS})`;
+    if (u.pinAttempts >= MAX_PIN_ATTEMPTS) {
+      u.lockedUntil = Date.now() + LOCKOUT_MS;
+      u.pinAttempts = 0;
+      note = "5 गलत प्रयास — 15 मिनट के लिए लॉक";
+    }
+    db.loginLog.unshift({ id: uid("lg"), userId: u.id, mobile: m, ok: false, note, at: Date.now() });
+    emit();
+    if (u.lockedUntil > Date.now()) {
+      throw new Error("लगातार 5 गलत प्रयास। सुरक्षा के लिए आपका खाता 15 मिनट के लिए लॉक कर दिया गया है।");
+    }
+    throw new Error(`गलत PIN! शेष प्रयास: ${MAX_PIN_ATTEMPTS - u.pinAttempts}`);
+  }
+
+  u.pinAttempts = 0;
+  u.lockedUntil = 0;
+  db.loginLog.unshift({ id: uid("lg"), userId: u.id, mobile: m, ok: true, note: "सफल लॉगिन (PBKDF2-SHA256)", at: Date.now() });
+  session.userId = u.id;
+  session.view = "user";
+  session.screen = "home";
+  emit();
+  return u;
+}
+
+export async function registerUser({ mobile, name, gotra, bloodGroup, location, pin, confirmPin, joinMembership }) {
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय मोबाइल नंबर दर्ज करें।");
+  if (!String(name || "").trim() || name.trim().length < 2) throw new Error("कृपया अपना पूरा नाम दर्ज करें।");
+  if (!location?.state || !location?.district) throw new Error("कृपया राज्य और जिला अवश्य चुनें।");
+  const pinErr = validatePin(pin, confirmPin, m);
+  if (pinErr) throw new Error(pinErr);
+
+  const wantsJoin = Boolean(joinMembership && db.settings.membershipEnabled);
+
+  if (isCloudMode()) {
+    try {
+      const res = await fbRegisterUser({ mobile: m, pin, name, gotra, bloodGroup, location, wantsJoin });
+      upsertById(db.users, res.profile);
+      session.userId = res.uid;
+      session.view = "user";
+      session.screen = "home";
+      markSynced();
+      emit();
+      return res.profile;
+    } catch (err) {
+      if (err?.code === "auth/email-already-in-use") {
+        throw new Error("यह मोबाइल नंबर पहले से पंजीकृत है। डुप्लिकेट खाता बनाने की अनुमति नहीं है।");
+      }
+      throw err;
+    }
+  }
+
+  const mHash = await hashMobileIndex(m);
+  if (db.mobileIndex[mHash] || db.users.some((u) => cleanMobile(u.mobile) === m)) {
+    throw new Error("यह मोबाइल नंबर पहले से पंजीकृत है। डुप्लिकेट खाता बनाने की अनुमति नहीं है।");
+  }
+
+  const pHash = await hashPin(pin);
+  const id = uid("usr");
+  const autoApprove = Boolean(db.settings.membershipAutoApprove);
+  const memberNo = wantsJoin && autoApprove ? `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}` : "";
+
+  const newUser = {
+    id,
+    name: name.trim(),
+    mobile: m,
+    mobileHash: mHash,
+    pinHash: pHash,
+    role: wantsJoin && autoApprove ? "member" : "public",
+    adminRole: "",
+    status: "active",
+    isMember: wantsJoin && autoApprove,
+    memberNo,
+    memberStatus: wantsJoin ? (autoApprove ? "approved" : "pending") : "none",
+    memberSince: wantsJoin && autoApprove ? new Date().toLocaleDateString("en-IN") : "",
+    gotra: String(gotra || "").trim(),
+    bloodGroup: String(bloodGroup || "").trim(),
+    bio: "",
+    photo: "",
+    location: {
+      state: location.state,
+      district: location.district,
+      block: String(location.block || "").trim(),
+      localArea: String(location.localArea || "").trim(),
+    },
+    pinAttempts: 0,
+    lockedUntil: 0,
+    createdAt: Date.now(),
+  };
+
+  db.users.push(newUser);
+  db.mobileIndex[mHash] = id;
+  db.loginLog.unshift({ id: uid("lg"), userId: id, mobile: m, ok: true, note: "नया पंजीकरण (Hashed PIN)", at: Date.now() });
+  addNotification(
+    "स्वागत है!",
+    wantsJoin && autoApprove
+      ? `बधाई ${newUser.name}! आपकी निःशुल्क सदस्यता स्वीकृत हो गई है। सदस्य संख्या: ${memberNo}`
+      : `नमस्ते ${newUser.name}, ब्राह्मण एकता में आपका स्वागत है।`,
+    `user:${id}`,
+    "welcome"
+  );
+  session.userId = id;
+  session.view = "user";
+  session.screen = "home";
+  emit();
+  return newUser;
+}
+
+export async function changeOwnPin(oldPin, newPin, confirmPin) {
+  const u = currentUser();
+  if (!u) throw new Error("कृपया पहले लॉगिन करें।");
+  const err = validatePin(newPin, confirmPin, u.mobile);
+  if (err) throw new Error(err);
+
+  if (isCloudMode()) {
+    await fbChangePassword(u.mobile, oldPin, newPin);
+    addAudit("उपयोगकर्ता ने अपना PIN बदला (Firebase Auth)", u.name);
+    emit();
+    return;
+  }
+
+  const ok = await verifyPinHash(oldPin, u.pinHash);
+  if (!ok) throw new Error("वर्तमान PIN गलत है।");
+  u.pinHash = await hashPin(newPin);
+  addAudit("उपयोगकर्ता ने अपना PIN बदला", u.name);
+  emit();
+}
+
+export async function submitPinResetRequest(mobile, reason) {
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("कृपया वैध 10-अंकीय मोबाइल नंबर दर्ज करें।");
+  const cleanReason = String(reason || "PIN भूल गए हैं").trim();
+  if (cleanReason.length < 5) throw new Error("कृपया कम से कम 5 अक्षरों का कारण लिखें।");
+
+  if (isCloudMode()) {
+    await fbSubmitPinResetRequest(m, cleanReason);
+    markSynced();
+    return;
+  }
+
+  const info = await lookupMobile(m);
+  if (!info.user) throw new Error("यह मोबाइल नंबर हमारे रिकॉर्ड में नहीं मिला।");
+  db.pinRequests.unshift({
+    id: uid("pr"),
+    userId: info.user.id,
+    userName: info.user.name,
+    mobile: info.mobile,
+    reason: cleanReason,
+    status: "pending",
+    tempCodeHint: "",
+    createdAt: Date.now(),
+  });
+  emit();
+}
+
+export async function adminResetUserPin(userId, newTempPin, reqId = "") {
+  const actor = currentUser();
+  if (!hasAdminMod(actor, "security") && !hasAdminMod(actor, "users")) {
+    throw new Error("आपको PIN रीसेट करने की अनुमति नहीं है।");
+  }
+  if (isCloudMode()) {
+    throw new Error(
+      "Cloud Spark Free पर Admin दूसरे उपयोगकर्ता का Firebase Auth पासवर्ड नहीं बदल सकता (इसके लिए Blaze Cloud Functions / Admin SDK — PAID SERVICE REQUIRED – NOT ACTIVATED चाहिए)। आप Firebase Console -> Auth से उपयोगकर्ता प्रबंधित कर सकते हैं।"
+    );
+  }
+  const target = userById(userId);
+  if (!target) throw new Error("उपयोगकर्ता नहीं मिला।");
+  const err = validatePin(newTempPin, null, target.mobile);
+  if (err) throw new Error(err);
+  target.pinHash = await hashPin(newTempPin);
+  target.pinAttempts = 0;
+  target.lockedUntil = 0;
+  if (reqId) {
+    const req = db.pinRequests.find((r) => r.id === reqId);
+    if (req) req.status = "resolved";
+  }
+  addAudit(`ADMIN PIN RESET — केवल अस्थायी PIN सेट किया गया (Plain PIN लॉग में नहीं रखा गया)`, `${target.name} (${target.mobile})`);
+  addNotification("PIN सुरक्षा सूचना", "प्रशासक द्वारा आपका PIN रीसेट किया गया है। लॉगिन के बाद कृपया नया PIN बदल लें।", `user:${target.id}`, "security");
+  emit();
+}
+
+export function logout({ stayOnAdmin = false } = {}) {
+  if (isCloudMode()) {
+    fbSignOut().catch(() => {});
+  }
+  _commentSubs.clear();
+  const onAdmin = stayOnAdmin || (typeof window !== "undefined" && isAdminHash(window.location?.hash));
+  session.userId = null;
+  session.view = "user";
+  session.screen = onAdmin ? "adminlogin" : "login";
+  session.params = {};
+  if (!onAdmin && typeof window !== "undefined" && isAdminHash(window.location?.hash)) {
+    clearHashToRoot();
+  }
+  emit();
+}
+
+// ============================================================================
+// USER & MEMBERSHIP ACTIONS
+// ============================================================================
+export function updateProfile(patch) {
+  const u = currentUser();
+  if (!u) return;
+  const safePatch = {};
+  if (patch.name) { u.name = patch.name.trim(); safePatch.name = u.name; }
+  if (patch.gotra !== undefined) { u.gotra = String(patch.gotra).trim(); safePatch.gotra = u.gotra; }
+  if (patch.bloodGroup !== undefined) { u.bloodGroup = String(patch.bloodGroup).trim(); safePatch.bloodGroup = u.bloodGroup; }
+  if (patch.bio !== undefined) { u.bio = String(patch.bio).trim(); safePatch.bio = u.bio; }
+  if (patch.photo !== undefined) { u.photo = patch.photo; safePatch.photo = u.photo; }
+  if (patch.location) { u.location = { ...u.location, ...patch.location }; safePatch.location = u.location; }
+  if (isCloudMode() && Object.keys(safePatch).length) {
+    runCloud(fbPatchDoc("users", u.id, safePatch));
+  }
+  emit();
+}
+
+export function applyMembership() {
+  const u = currentUser();
+  if (!u) return;
+  if (!db.settings.membershipEnabled) throw new Error("वर्तमान में नई सदस्यता अस्थायी रूप से बंद है।");
+  if (isMember(u)) return;
+
+  if (isCloudMode()) {
+    if (u.memberStatus === "pending") return;
+    u.memberStatus = "pending";
+    runCloud(fbPatchDoc("users", u.id, { memberStatus: "pending" }));
+    emit();
+    return;
+  }
+
+  if (db.settings.membershipAutoApprove) {
+    u.isMember = true;
+    u.memberStatus = "approved";
+    u.memberNo = u.memberNo || `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}`;
+    u.memberSince = new Date().toLocaleDateString("en-IN");
+    if (u.role === "public") u.role = "member";
+    addNotification("सदस्यता स्वीकृत 🎉", `आपकी निःशुल्क सदस्यता स्वीकृत! कार्ड संख्या: ${u.memberNo}`, `user:${u.id}`, "success");
+  } else {
+    u.memberStatus = "pending";
+    addNotification("सदस्यता आवेदन प्राप्त", "आपका आवेदन प्रशासक की स्वीकृति हेतु भेजा गया है।", `user:${u.id}`, "info");
+  }
+  emit();
+}
+
+export function adminUpdateMembership(userId, action) {
+  const u = userById(userId);
+  if (!u) return;
+  let patch = {};
+  if (action === "approve") {
+    u.isMember = true;
+    u.memberStatus = "approved";
+    u.memberNo = u.memberNo || `BE-IND-${String((db.nextMemberSeq = Math.max(db.nextMemberSeq || 1, db.users.length) ) && db.nextMemberSeq++).padStart(4, "0")}`;
+    u.memberSince = u.memberSince || new Date().toLocaleDateString("en-IN");
+    if (u.role === "public") u.role = "member";
+    patch = { isMember: true, memberStatus: "approved", memberNo: u.memberNo, memberSince: u.memberSince, role: u.role };
+    if (isCloudMode()) {
+      runCloud(fbPutPublicVerification(u.memberNo, {
+        type: "निःशुल्क सदस्यता कार्ड",
+        name: u.name,
+        designation: "सक्रिय सदस्य",
+        area: formatLocation(u.location),
+        since: u.memberSince,
+        memberNo: u.memberNo,
+      }));
+    }
+    addAudit("सदस्यता स्वीकृत", `${u.name} (${u.memberNo})`);
+    addNotification("सदस्यता स्वीकृत 🎉", `आपकी डिजिटल सदस्यता स्वीकृत हो गई है। संख्या: ${u.memberNo}`, `user:${u.id}`, "success");
+  } else if (action === "reject") {
+    u.isMember = false;
+    u.memberStatus = "rejected";
+    patch = { isMember: false, memberStatus: "rejected" };
+    addAudit("सदस्यता अस्वीकृत", u.name);
+  } else if (action === "suspend") {
+    u.status = "suspended";
+    patch = { status: "suspended" };
+    addAudit("खाता निलंबित", u.name);
+  } else if (action === "activate") {
+    u.status = "active";
+    u.lockedUntil = 0;
+    u.pinAttempts = 0;
+    patch = { status: "active", lockedUntil: 0, pinAttempts: 0 };
+    addAudit("खाता पुनः सक्रिय", u.name);
+  }
+  if (isCloudMode() && Object.keys(patch).length) {
+    runCloud(fbPatchDoc("users", u.id, patch));
+  }
+  emit();
+}
+
+// ============================================================================
+// LEADER / OFFICE BEARER ACTIONS
+// ============================================================================
+export function submitLeaderApp(data) {
+  const u = currentUser();
+  if (!u) throw new Error("कृपया पहले लॉगिन करें।");
+  if (!isMember(u)) throw new Error("पदाधिकारी आवेदन के लिए पहले निःशुल्क सदस्यता लें।");
+  const existing = db.leaderApps.find((a) => a.userId === u.id && (a.status === "pending" || a.status === "info"));
+  if (existing) {
+    Object.assign(existing, data, { status: "pending", updatedAt: Date.now() });
+    if (isCloudMode()) runCloud(fbPatchDoc("leaderApps", existing.id, { ...data, status: "pending", updatedAt: existing.updatedAt }));
+    emit();
+    return existing;
+  }
+  const app = {
+    id: uid("la"),
+    userId: u.id,
+    userName: u.name,
+    mobile: u.mobile,
+    designation: data.designation,
+    level: data.level,
+    location: data.location,
+    area: formatLocation(data.location),
+    bio: data.bio || "",
+    status: "pending",
+    officerNo: "",
+    adminNote: "",
+    createdAt: Date.now(),
+    approvedAt: 0,
+  };
+  db.leaderApps.unshift(app);
+  if (isCloudMode()) runCloud(fbPutDoc("leaderApps", app.id, app));
+  addNotification("पदाधिकारी आवेदन प्राप्त", `${app.designation} पद के लिए आपका आवेदन (${app.id}) समीक्षाधीन है।`, `user:${u.id}`, "info");
+  emit();
+  return app;
+}
+
+export function adminUpdateLeaderApp(appId, status, note = "") {
+  const app = db.leaderApps.find((a) => a.id === appId);
+  if (!app) return;
+  const u = userById(app.userId);
+  app.status = status;
+  app.adminNote = note;
+  const appPatch = { status, adminNote: note };
+  if (status === "approved") {
+    app.officerNo = app.officerNo || `BE-OFF-${(app.location?.state || "IN").slice(0, 2).toUpperCase()}-${String(db.nextOfficerSeq++).padStart(4, "0")}`;
+    app.approvedAt = Date.now();
+    appPatch.officerNo = app.officerNo;
+    appPatch.approvedAt = app.approvedAt;
+    if (u) {
+      if (u.role !== "admin") u.role = "officer";
+      u.officerNo = app.officerNo;
+      if (isCloudMode()) runCloud(fbPatchDoc("users", u.id, { role: u.role, officerNo: u.officerNo }));
+      addNotification("पदाधिकारी नियुक्ति स्वीकृत 🎉", `बधाई! आपको ${app.designation} (${app.area}) नियुक्त किया गया है। नियुक्ति पत्र उपलब्ध है।`, `user:${u.id}`, "success");
+    }
+    if (isCloudMode()) {
+      runCloud(fbPutPublicVerification(app.officerNo, {
+        type: "पदाधिकारी / नियुक्ति पत्र",
+        name: app.userName,
+        designation: app.designation,
+        area: app.area,
+        since: new Date(app.approvedAt).toLocaleDateString("en-IN"),
+        memberNo: u?.memberNo || "",
+      }));
+    }
+  } else if (["rejected", "suspended", "revoked"].includes(status)) {
+    if (u && u.role === "officer") {
+      u.role = "member";
+      if (isCloudMode()) runCloud(fbPatchDoc("users", u.id, { role: "member" }));
+    }
+    if (u) addNotification("पदाधिकारी आवेदन अद्यतन", `आपके आवेदन (${app.designation}) की स्थिति: ${status}। ${note}`, `user:${u.id}`, "warning");
+  } else if (status === "info" && u) {
+    addNotification("अतिरिक्त जानकारी अपेक्षित", `${app.designation} आवेदन: ${note}`, `user:${u.id}`, "info");
+  }
+  if (isCloudMode()) runCloud(fbPatchDoc("leaderApps", app.id, appPatch));
+  addAudit(`पदाधिकारी आवेदन → ${status}`, `${app.userName} (${app.designation})`);
+  emit();
+}
+
+export function submitLeaderRequest(type, note) {
+  const u = currentUser();
+  if (!u) return;
+  const req = {
+    id: uid("lr"),
+    userId: u.id,
+    userName: u.name,
+    type,
+    note,
+    status: "open",
+    reply: "",
+    createdAt: Date.now(),
+  };
+  db.leaderRequests.unshift(req);
+  if (isCloudMode()) runCloud(fbPutDoc("leaderRequests", req.id, req));
+  emit();
+}
+
+// ============================================================================
+// POSTS, LIKES, COMMENTS & REPLIES (Subcollection-safe in Cloud Mode!)
+// ============================================================================
+export function createPost({ title, body, image, videoUrl, videoType, kind = "post" }) {
+  const u = currentUser();
+  if (!canCreatePost(u)) throw new Error("पोस्ट बनाने के लिए स्वीकृत पदाधिकारी होना आवश्यक है।");
+  const la = approvedLeaderApp(u);
+  const needsReview = u.role !== "admin" && db.settings.leaderPostReviewRequired;
+  const post = {
+    id: uid("pst"),
+    authorId: u.id,
+    authorName: u.name,
+    authorRole: u.role === "admin" ? "केंद्रीय कार्यालय" : `${la?.designation || "पदाधिकारी"} · ${u.location?.district || ""}`,
+    kind,
+    title: String(title || "").trim(),
+    body: String(body || "").trim(),
+    image: image || "",
+    videoUrl: videoUrl || "",
+    videoType: videoType || "",
+    status: needsReview ? "pending" : "published",
+    pinned: false,
+    likes: [],
+    comments: [],
+    reports: [],
+    createdAt: Date.now(),
+  };
+  db.posts.unshift(post);
+  if (isCloudMode()) {
+    const { comments, ...cloudPost } = post;
+    runCloud(fbPutDoc("posts", post.id, cloudPost));
+  }
+  addAudit("नई पोस्ट बनाई", post.title || post.id);
+  emit();
+  return post;
+}
+
+export function toggleLike(postId) {
+  const u = currentUser();
+  if (!u) return;
+  const p = db.posts.find((x) => x.id === postId);
+  if (!p) return;
+  p.likes = Array.isArray(p.likes) ? p.likes : [];
+  const idx = p.likes.indexOf(u.id);
+  if (idx >= 0) p.likes.splice(idx, 1);
+  else p.likes.push(u.id);
+  if (isCloudMode()) runCloud(fbPatchDoc("posts", postId, { likes: [...p.likes] }));
+  emit();
+}
+
+export function addComment(postId, text, parentId = "") {
+  const u = currentUser();
+  if (!u) return;
+  const p = db.posts.find((x) => x.id === postId);
+  if (!p || !String(text || "").trim()) return;
+  const cmt = {
+    id: uid("cm"),
+    userId: u.id,
+    name: u.name,
+    text: String(text).trim().slice(0, 1000),
+    parentId,
+    hidden: false,
+    removed: false,
+    createdAt: Date.now(),
+  };
+  p.comments = Array.isArray(p.comments) ? p.comments : [];
+  p.comments.push(cmt);
+  if (isCloudMode()) runCloud(fbAddComment(postId, cmt));
+  emit();
+}
+
+export function reportPost(postId, reason = "अनुचित सामग्री") {
+  const u = currentUser();
+  const p = db.posts.find((x) => x.id === postId);
+  if (!p || !u) return;
+  p.reports = p.reports || [];
+  if (!p.reports.some((r) => r.userId === u.id)) {
+    p.reports.push({ userId: u.id, reason, at: Date.now() });
+    if (isCloudMode()) runCloud(fbPatchDoc("posts", postId, { reports: [...p.reports] }));
+  }
+  emit();
+}
+
+export function deletePost(postId) {
+  const p = db.posts.find((x) => x.id === postId);
+  if (!p) return;
+  const u = currentUser();
+  if (p.authorId !== u?.id && !hasAdminMod(u, "posts") && !hasAdminMod(u, "moderation")) return;
+  db.posts = db.posts.filter((x) => x.id !== postId);
+  if (isCloudMode()) runCloud(fbDeleteDoc("posts", postId));
+  addAudit("पोस्ट हटाई", p.title || p.id);
+  emit();
+}
+
+// ============================================================================
+// COMPLAINTS / REPORTS
+// ============================================================================
+export function submitReport({ category, subject, description }) {
+  const u = currentUser();
+  if (!u) throw new Error("कृपया पहले लॉगिन करें।");
+  const rpt = {
+    id: `BE-RPT-${db.nextReportSeq++}`,
+    userId: u.id,
+    userName: u.name,
+    category,
+    subject: String(subject || "").trim(),
+    description: String(description || "").trim(),
+    location: formatLocation(u.location),
+    status: "pending",
+    adminNote: "",
+    createdAt: Date.now(),
+  };
+  db.reports.unshift(rpt);
+  if (isCloudMode()) runCloud(fbPutDoc("reports", rpt.id, rpt));
+  addNotification("शिकायत दर्ज", `आपकी शिकायत (${rpt.id}) प्राप्त हो गई है।`, `user:${u.id}`, "info");
+  emit();
+  return rpt;
+}
+
+export function adminUpdateReport(id, status, adminNote) {
+  const r = db.reports.find((x) => x.id === id);
+  if (!r) return;
+  r.status = status;
+  r.adminNote = adminNote;
+  if (isCloudMode()) runCloud(fbPatchDoc("reports", id, { status, adminNote }));
+  addNotification("शिकायत अद्यतन", `${r.id}: स्थिति अब "${status}" है। ${adminNote}`, `user:${r.userId}`, "info");
+  addAudit(`शिकायत → ${status}`, r.id);
+  emit();
+}
+
+// ============================================================================
+// EXPLICIT ADMIN CRUD HELPERS (Dual-Mode Local + Firestore Cloud Sync)
+// ============================================================================
+export function updateBanner(id, patch) {
+  const b = db.banners.find((x) => x.id === id);
+  if (!b) return;
+  Object.assign(b, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("banners", id, patch));
+  addAudit("बैनर अपडेट किया", b.title || id);
+  emit();
+}
+
+export function updateDesignation(id, patch) {
+  const d = db.designations.find((x) => x.id === id);
+  if (!d) return;
+  Object.assign(d, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("designations", id, patch));
+  addAudit("पदनाम अपडेट किया", d.name || id);
+  emit();
+}
+
+export function updatePostFields(id, patch) {
+  const p = db.posts.find((x) => x.id === id);
+  if (!p) return;
+  Object.assign(p, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("posts", id, patch));
+  addAudit("पोस्ट अपडेट की", p.title || id);
+  emit();
+}
+
+export function updateCommentStatus(postId, commentId, action) {
+  const p = db.posts.find((x) => x.id === postId);
+  const c = p?.comments?.find((x) => x.id === commentId);
+  if (!c) return;
+  if (action === "toggle") {
+    c.hidden = !c.hidden;
+    if (isCloudMode()) runCloud(fbUpdateComment(postId, commentId, { hidden: c.hidden }));
+    addAudit("कमेंट Hide/Unhide", commentId);
+  } else if (action === "remove") {
+    c.removed = true;
+    c.text = "";
+    if (isCloudMode()) runCloud(fbUpdateComment(postId, commentId, { removed: true, text: "" }));
+    addAudit("कमेंट हटाया", commentId);
+  }
+  emit();
+}
+
+export function mutate(fn, auditMsg = "", auditTarget = "") {
+  fn(db);
+  if (auditMsg) addAudit(auditMsg, auditTarget);
+  emit();
+}
+
+export function syncCloudDoc(coll, id, data) {
+  if (isCloudMode()) runCloud(fbPutDoc(coll, id, data));
+}
+export function deleteCloudDoc(coll, id) {
+  if (isCloudMode()) runCloud(fbDeleteDoc(coll, id));
+}
+export function syncPublicSettings() {
+  if (isCloudMode() && db?.settings) {
+    const { uploadCfg, ...pubSettings } = db.settings;
+    runCloud(fbPutDoc("settings", "public", pubSettings));
+  }
+}
+
+// ============================================================================
+// QR VERIFICATION (Local + Cloud Public Non-PII Lookup)
+// ============================================================================
+export function verifyByCode(code) {
+  const q = String(code || "").trim().toUpperCase();
+  if (!q) return null;
+  const la = db.leaderApps.find((a) => (a.officerNo || "").toUpperCase() === q && a.status === "approved");
+  if (la) {
+    const u = userById(la.userId);
+    return { valid: true, type: "पदाधिकारी / नियुक्ति पत्र", code: la.officerNo, name: la.userName, designation: la.designation, area: la.area, since: la.approvedAt ? new Date(la.approvedAt).toLocaleDateString("en-IN") : "", memberNo: u?.memberNo || "" };
+  }
+  const u = db.users.find((x) => (x.memberNo || "").toUpperCase() === q && x.isMember && x.memberStatus === "approved");
+  if (u) {
+    return { valid: true, type: "निःशुल्क सदस्यता कार्ड", code: u.memberNo, name: u.name, designation: "सक्रिय सदस्य", area: formatLocation(u.location), since: u.memberSince, memberNo: u.memberNo };
+  }
+  return { valid: false, code: q };
+}
+
+export async function verifyByCodeCloud(code) {
+  const q = String(code || "").trim().toUpperCase();
+  if (!q) return null;
+  if (isCloudMode()) {
+    try {
+      const res = await fbVerifyPublicCode(q);
+      if (res && res.valid) return res;
+    } catch (err) {
+      reportCloudErr(err);
+    }
+  }
+  return verifyByCode(q);
+}
+
+// ============================================================================
+// BACKUP EXPORT, SAFE JSON RESTORE & LOCAL -> CLOUD MIGRATION
+// ============================================================================
+export function exportFullBackupJson() {
+  return JSON.stringify(
+    {
+      app: "BRAHMIN EKTA",
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      note: "All PINs are stored as PBKDF2-SHA256 salted hashes — zero plain-text credentials.",
+      data: db,
+    },
+    null,
+    2
+  );
+}
+
+export function importBackupJson(jsonText) {
+  const actor = currentUser();
+  if (!actor || actor.adminRole !== "super") {
+    throw new Error("केवल Super Admin बैकअप Restore कर सकते हैं।");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(String(jsonText || ""));
+  } catch {
+    throw new Error("अमान्य JSON फ़ाइल। कृपया सही BRAHMIN EKTA बैकअप चुनें।");
+  }
+  const payload = parsed?.data || parsed;
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.designations) || !Array.isArray(payload.banners)) {
+    throw new Error("JSON संरचना सही नहीं है (designations / banners अनुपस्थित)।");
+  }
+  // Security scan: reject any plain-text PIN / password fields inside imported backup
+  const rawLower = JSON.stringify(payload);
+  if (/"(plainPin|password|secret)"\s*:/.test(rawLower)) {
+    throw new Error("सुरक्षा ब्लॉक: बैकअप फ़ाइल में plain password/secret फ़ील्ड पाया गया!");
+  }
+  if (Array.isArray(payload.users)) {
+    for (const u of payload.users) {
+      if ("pin" in u || "password" in u || "plainPin" in u) {
+        throw new Error("सुरक्षा ब्लॉक: किसी user रिकॉर्ड में plain PIN मौजूद है!");
+      }
+    }
+  }
+
+  db.designations = payload.designations;
+  db.banners = payload.banners;
+  if (Array.isArray(payload.customLocations)) db.customLocations = payload.customLocations;
+  if (Array.isArray(payload.posts)) db.posts = payload.posts;
+  if (Array.isArray(payload.notifications)) db.notifications = payload.notifications;
+  if (Array.isArray(payload.listings)) db.listings = payload.listings;
+  if (Array.isArray(payload.categories)) db.categories = payload.categories;
+  if (Array.isArray(payload.announcements)) db.announcements = payload.announcements;
+  if (Array.isArray(payload.gallery)) db.gallery = payload.gallery;
+  if (Array.isArray(payload.committees)) db.committees = payload.committees;
+  if (Array.isArray(payload.homeSections)) db.homeSections = payload.homeSections;
+  if (Array.isArray(payload.menuItems)) db.menuItems = payload.menuItems;
+  if (payload.orgProfile && typeof payload.orgProfile === "object") db.orgProfile = { ...db.orgProfile, ...payload.orgProfile };
+  if (payload.settings && typeof payload.settings === "object") {
+    db.settings = { ...db.settings, ...payload.settings };
+  }
+  if (!isCloudMode()) {
+    if (Array.isArray(payload.users) && payload.users.length) {
+      db.users = payload.users;
+      db.mobileIndex = payload.mobileIndex || db.mobileIndex;
+    }
+    if (Array.isArray(payload.leaderApps)) db.leaderApps = payload.leaderApps;
+    if (Array.isArray(payload.reports)) db.reports = payload.reports;
+    if (payload.rolePerms) db.rolePerms = payload.rolePerms;
+    if (typeof payload.nextMemberSeq === "number") db.nextMemberSeq = payload.nextMemberSeq;
+    if (typeof payload.nextOfficerSeq === "number") db.nextOfficerSeq = payload.nextOfficerSeq;
+    if (typeof payload.nextReportSeq === "number") db.nextReportSeq = payload.nextReportSeq;
+  }
+  addAudit("JSON बैकअप Restore किया गया", `${parsed?.app || "Backup"} (${isCloudMode() ? "Public Content Only" : "Full Local"})`);
+  emit();
+  return {
+    designations: db.designations.length,
+    banners: db.banners.length,
+    posts: db.posts.length,
+    listings: db.listings.length,
+    notifications: db.notifications.length,
+    mode: isCloudMode() ? "cloud-safe" : "local-full",
+  };
+}
+
+export async function migrateLocalToCloud() {
+  const actor = currentUser();
+  if (!actor || actor.adminRole !== "super") {
+    throw new Error("केवल Super Admin माइग्रेशन चला सकते हैं।");
+  }
+  if (!isCloudMode()) {
+    throw new Error("Firebase Spark कॉन्फ़िग (js/firebase-config.js) अभी खाली है। पहले अपना स्वतंत्र Firebase Spark प्रोजेक्ट जोड़ें।");
+  }
+  const count = await fbMigrateLocalToCloud(db, actor);
+  markSynced();
+  addAudit(`Local → Firebase Cloud माइग्रेशन पूर्ण (${count} docs)`, "Firestore Spark");
+  emit();
+  return count;
+}
+
+export function exportUsersCsv() {
+  const head = ["MemberNo", "Name", "Mobile", "Role", "Status", "Gotra", "State", "District", "Block", "LocalArea"];
+  const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = db.users.map((u) =>
+    [u.memberNo, u.name, u.mobile, u.role, u.status, u.gotra, u.location?.state, u.location?.district, u.location?.block, u.location?.localArea]
+      .map(escCsv)
+      .join(",")
+  );
+  return [head.join(","), ...rows].join("\n");
+}
+
+// ============================================================================
+// v4.1.0 COMPLETE A-TO-Z ADMIN CRUD HELPERS (Single Source of Truth)
+// ============================================================================
+export function moveItemOrder(collName, id, dir = -1, orderKey = "order") {
+  const arr = db[collName];
+  if (!Array.isArray(arr)) return;
+  const sorted = [...arr].sort((a, b) => (a[orderKey] ?? 999) - (b[orderKey] ?? 999));
+  const idx = sorted.findIndex((x) => x.id === id);
+  const swap = idx + dir;
+  if (idx < 0 || swap < 0 || swap >= sorted.length) return;
+  [sorted[idx], sorted[swap]] = [sorted[swap], sorted[idx]];
+  sorted.forEach((item, i) => { item[orderKey] = i + 1; });
+  db[collName] = sorted;
+  addAudit(`क्रम बदला (${collName})`, id);
+  emit();
+}
+
+export function adminUpdateUser(userId, patch) {
+  const actor = currentUser();
+  if (!hasAdminMod(actor, "users")) throw new Error("आपको यूज़र संपादित करने की अनुमति नहीं है।");
+  const target = userById(userId);
+  if (!target) throw new Error("उपयोगकर्ता नहीं मिला।");
+  if (target.adminRole === "super" && actor.adminRole !== "super") {
+    throw new Error("केवल Super Admin ही Super Admin खाते को संपादित कर सकते हैं।");
+  }
+  const safe = {};
+  if (patch.name && String(patch.name).trim()) { target.name = String(patch.name).trim(); safe.name = target.name; }
+  if (patch.gotra !== undefined) { target.gotra = String(patch.gotra).trim(); safe.gotra = target.gotra; }
+  if (patch.bloodGroup !== undefined) { target.bloodGroup = String(patch.bloodGroup).trim(); safe.bloodGroup = target.bloodGroup; }
+  if (patch.bio !== undefined) { target.bio = String(patch.bio).trim(); safe.bio = target.bio; }
+  if (patch.location && typeof patch.location === "object") {
+    target.location = { ...target.location, ...patch.location };
+    safe.location = target.location;
+  }
+  if (patch.status && ["active", "inactive", "suspended"].includes(patch.status) && (target.adminRole !== "super" || patch.status === "active")) {
+    target.status = patch.status; safe.status = target.status;
+  }
+  if (patch.role && ["public", "member", "officer", "admin"].includes(patch.role) && target.adminRole !== "super") {
+    target.role = patch.role; safe.role = target.role;
+  }
+  if (patch.adminRole !== undefined && target.adminRole !== "super" && actor.adminRole === "super") {
+    target.adminRole = String(patch.adminRole || ""); safe.adminRole = target.adminRole;
+  }
+  if (isCloudMode() && Object.keys(safe).length) runCloud(fbPatchDoc("users", userId, safe));
+  addAudit("उपयोगकर्ता विवरण अपडेट किया गया", `${target.name} (${target.mobile})`);
+  emit();
+}
+
+export function addListing(data) {
+  const item = {
+    id: uid("lst"),
+    title: String(data.title || "").trim(),
+    category: String(data.category || "सामान्य").trim(),
+    subcategory: String(data.subcategory || "").trim(),
+    description: String(data.description || "").trim(),
+    contact: String(data.contact || "").trim(),
+    location: String(data.location || "").trim(),
+    priceOrTag: String(data.priceOrTag || "").trim(),
+    image: data.image || "",
+    docUrl: String(data.docUrl || "").trim(),
+    docLabel: String(data.docLabel || "").trim(),
+    status: data.status || "approved",
+    published: data.published !== false,
+    order: (db.listings?.length || 0) + 1,
+    createdAt: Date.now(),
+  };
+  db.listings.unshift(item);
+  if (isCloudMode()) runCloud(fbPutDoc("listings", item.id, item));
+  addAudit("नई लिस्टिंग जोड़ी", item.title);
+  emit();
+  return item;
+}
+export function updateListing(id, patch) {
+  const x = db.listings.find((z) => z.id === id);
+  if (!x) return;
+  Object.assign(x, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("listings", id, patch));
+  addAudit("लिस्टिंग अपडेट की", x.title || id);
+  emit();
+}
+export function deleteListing(id) {
+  db.listings = db.listings.filter((z) => z.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("listings", id));
+  addAudit("लिस्टिंग हटाई", id);
+  emit();
+}
+
+export function addCategory(data) {
+  const subs = String(data.subcategories || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const c = {
+    id: uid("cat"),
+    name: String(data.name || "").trim(),
+    scope: data.scope || "both",
+    subcategories: Array.isArray(data.subcategories) ? data.subcategories : subs,
+    active: true,
+    order: (db.categories?.length || 0) + 1,
+  };
+  db.categories.push(c);
+  if (isCloudMode()) runCloud(fbPutDoc("categories", c.id, c));
+  addAudit("नई श्रेणी जोड़ी", c.name);
+  emit();
+  return c;
+}
+export function updateCategory(id, patch) {
+  const c = db.categories.find((z) => z.id === id);
+  if (!c) return;
+  if (typeof patch.subcategories === "string") {
+    patch = { ...patch, subcategories: patch.subcategories.split(",").map((s) => s.trim()).filter(Boolean) };
+  }
+  Object.assign(c, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("categories", id, patch));
+  addAudit("श्रेणी अपडेट की", c.name || id);
+  emit();
+}
+export function deleteCategory(id) {
+  db.categories = db.categories.filter((z) => z.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("categories", id));
+  addAudit("श्रेणी हटाई", id);
+  emit();
+}
+
+export function addAnnouncement(data) {
+  const a = {
+    id: uid("an"),
+    title: String(data.title || "").trim(),
+    body: String(data.body || "").trim(),
+    badge: String(data.badge || "सूचना").trim(),
+    linkUrl: String(data.linkUrl || "").trim(),
+    active: true,
+    order: (db.announcements?.length || 0) + 1,
+    createdAt: Date.now(),
+  };
+  db.announcements.unshift(a);
+  if (isCloudMode()) runCloud(fbPutDoc("announcements", a.id, a));
+  addAudit("नई घोषणा जोड़ी", a.title);
+  emit();
+  return a;
+}
+export function updateAnnouncement(id, patch) {
+  const a = db.announcements.find((z) => z.id === id);
+  if (!a) return;
+  Object.assign(a, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("announcements", id, patch));
+  addAudit("घोषणा अपडेट की", a.title || id);
+  emit();
+}
+export function deleteAnnouncement(id) {
+  db.announcements = db.announcements.filter((z) => z.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("announcements", id));
+  addAudit("घोषणा हटाई", id);
+  emit();
+}
+
+export function addGalleryItem(data) {
+  const g = {
+    id: uid("gal"),
+    title: String(data.title || "").trim(),
+    album: String(data.album || "सामान्य").trim(),
+    caption: String(data.caption || "").trim(),
+    image: data.image || "./assets/banner-hero.jpg",
+    active: true,
+    order: (db.gallery?.length || 0) + 1,
+    createdAt: Date.now(),
+  };
+  db.gallery.unshift(g);
+  if (isCloudMode()) runCloud(fbPutDoc("gallery", g.id, g));
+  addAudit("गैलरी फ़ोटो जोड़ा", g.title);
+  emit();
+  return g;
+}
+export function updateGalleryItem(id, patch) {
+  const g = db.gallery.find((z) => z.id === id);
+  if (!g) return;
+  Object.assign(g, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("gallery", id, patch));
+  addAudit("गैलरी अपडेट की", g.title || id);
+  emit();
+}
+export function deleteGalleryItem(id) {
+  db.gallery = db.gallery.filter((z) => z.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("gallery", id));
+  addAudit("गैलरी फ़ोटो हटाया", id);
+  emit();
+}
+
+export function addCommittee(data) {
+  const c = {
+    id: uid("com"),
+    name: String(data.name || "").trim(),
+    level: data.level || "National",
+    description: String(data.description || "").trim(),
+    active: true,
+    order: (db.committees?.length || 0) + 1,
+    members: [],
+  };
+  db.committees.push(c);
+  if (isCloudMode()) runCloud(fbPutDoc("committees", c.id, c));
+  addAudit("नई समिति जोड़ी", c.name);
+  emit();
+  return c;
+}
+export function updateCommittee(id, patch) {
+  const c = db.committees.find((z) => z.id === id);
+  if (!c) return;
+  Object.assign(c, patch);
+  if (isCloudMode()) runCloud(fbPatchDoc("committees", id, patch));
+  addAudit("समिति अपडेट की", c.name || id);
+  emit();
+}
+export function deleteCommittee(id) {
+  db.committees = db.committees.filter((z) => z.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("committees", id));
+  addAudit("समिति हटाई", id);
+  emit();
+}
+
+export function updateOrgProfile(patch) {
+  db.orgProfile = { ...(db.orgProfile || {}), ...patch };
+  if (isCloudMode()) runCloud(fbPutDoc("settings", "orgProfile", db.orgProfile));
+  addAudit("संगठन विवरण अपडेट किया", db.orgProfile.name);
+  emit();
+}
+
+export function updateHomeSection(id, patch) {
+  const sec = db.homeSections.find((s) => s.id === id);
+  if (!sec) return;
+  Object.assign(sec, patch);
+  syncPublicSettings();
+  addAudit(`होम सेक्शन ${id} अपडेट किया`, sec.title);
+  emit();
+}
+
+export function updateMenuItem(id, patch) {
+  const m = db.menuItems.find((x) => x.id === id);
+  if (!m) return;
+  Object.assign(m, patch);
+  syncPublicSettings();
+  addAudit(`मेनू आइटम ${id} अपडेट किया`, m.label);
+  emit();
+}
+
+export function setCloudSessionUser(profile, view = "user") {
+  if (!profile || !profile.id) return;
+  const idx = db.users.findIndex((u) => u.id === profile.id);
+  if (idx >= 0) db.users[idx] = { ...db.users[idx], ...profile };
+  else db.users.push(profile);
+  session.userId = profile.id;
+  session.view = view === "admin" && canAccessAdmin(profile) ? "admin" : "user";
+  emit();
+}
