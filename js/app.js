@@ -70,6 +70,10 @@ import {
   isAdminHash,
   moveItemOrder,
   adminUpdateUser,
+  adminCreateMember,
+  deleteNotification,
+  getHistoryDepth,
+  resetHistoryDepth,
   addListing,
   updateListing,
   deleteListing,
@@ -126,12 +130,41 @@ let ui = {
   adminDrawerOpen: false,
   leaderDraft: null,
   modal: null, // { type: 'install'|'banner'|'share'|'listing'|'gallery'|'adm-user-view'|'adm-user-edit', data? }
+  modalHistoryActive: false,
   navHistory: [],
+  adminHistory: [],
   deferredPrompt: null,
   isInstalled: false,
   isIos: /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream,
   lastTimer: null,
 };
+
+function openModal(modalObj) {
+  ui.modal = modalObj;
+  if (!ui.modalHistoryActive && window.history?.pushState) {
+    try {
+      window.history.pushState(
+        { ...(window.history.state || {}), beModal: true },
+        "",
+        window.location.href
+      );
+      ui.modalHistoryActive = true;
+    } catch (_) {}
+  }
+  renderModal();
+}
+
+function closeModal({ fromPopState = false } = {}) {
+  if (!ui.modal && !ui.modalHistoryActive) return;
+  ui.modal = null;
+  renderModal();
+  if (ui.modalHistoryActive) {
+    ui.modalHistoryActive = false;
+    if (!fromPopState && window.history.state?.beModal) {
+      try { window.history.back(); } catch (_) {}
+    }
+  }
+}
 
 // Detect standalone installed PWA mode
 function checkInstalled() {
@@ -221,13 +254,13 @@ function setupPwa() {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swRefreshed) return;
       swRefreshed = true;
-      toast("✨ नया संस्करण (v4.1.0) तैयार है — ताज़ा लोड किया गया।");
+      toast("✨ नया संस्करण (v4.1.1) तैयार है — ताज़ा लोड किया गया।");
     });
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register("./sw.js", { updateViaCache: "none" })
         .then((reg) => {
-          console.log("[BRAHMIN EKTA] Service Worker v4.1.0 registered.");
+          console.log("[BRAHMIN EKTA] Service Worker v4.1.1 registered.");
           reg.update?.().catch(() => {});
         })
         .catch((err) => {
@@ -240,7 +273,9 @@ function setupPwa() {
     e.preventDefault();
     ui.deferredPrompt = e;
     console.log("[BRAHMIN EKTA] Real PWA beforeinstallprompt captured!");
-    renderApp();
+    const ae = document.activeElement;
+    const isTypingInForm = ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && ae.closest("form");
+    if (!isTypingInForm) renderApp();
   });
 
   window.addEventListener("appinstalled", () => {
@@ -451,14 +486,39 @@ document.addEventListener("click", async (e) => {
   try {
     switch (act) {
       case "smart-back": {
+        if (ui.modal) { closeModal(); break; }
         const fallback = btn.dataset.fallback || (currentUser() ? "home" : "splash");
         ui.playingVideoId = "";
-        const prev = ui.navHistory.pop();
-        if (prev && prev.screen && prev.screen !== getSession().screen) {
-          navigate(prev.screen, prev.params || {}, "user");
+        if (ui.navHistory.length > 0 && getHistoryDepth() > 0 && window.history.state?.beRoute) {
+          ui.navHistory.pop();
+          window.history.back();
         } else {
-          navigate(fallback, {}, "user");
+          const prev = ui.navHistory.pop();
+          if (prev && prev.screen && prev.screen !== getSession().screen) {
+            navigate(prev.screen, prev.params || {}, "user");
+          } else {
+            navigate(fallback, {}, "user");
+          }
         }
+        break;
+      }
+      case "adm-back": {
+        if (ui.modal) { closeModal(); break; }
+        ui.adminDrawerOpen = false;
+        const curMod = getSession().adminMod || "dashboard";
+        let prevMod = "";
+        while (ui.adminHistory.length > 0) {
+          const cand = ui.adminHistory.pop();
+          if (cand && cand !== curMod) { prevMod = cand; break; }
+        }
+        setAdminMod(prevMod || "dashboard", {});
+        break;
+      }
+      case "adm-preview-user": {
+        const scr = btn.dataset.screen || "home";
+        ui.adminDrawerOpen = false;
+        ui.playingVideoId = "";
+        navigate(scr, {}, "user");
         break;
       }
       case "nav": {
@@ -466,7 +526,7 @@ document.addEventListener("click", async (e) => {
         const scr = btn.dataset.screen;
         if (curS.view === "user" && curS.screen && curS.screen !== scr && !["adminlogin"].includes(scr)) {
           ui.navHistory.push({ screen: curS.screen, params: curS.params || {} });
-          if (ui.navHistory.length > 20) ui.navHistory.shift();
+          if (ui.navHistory.length > 30) ui.navHistory.shift();
         }
         const p = {};
         if (btn.dataset.mobile) p.mobile = btn.dataset.mobile;
@@ -474,51 +534,45 @@ document.addEventListener("click", async (e) => {
         if (btn.dataset.keepDraft) p.draft = ui.leaderDraft;
         ui.playingVideoId = "";
         if (scr === "adminlogin") {
-          if (window.location.hash !== "#admin") {
-            try { window.history.pushState(null, "", window.location.pathname + window.location.search + "#admin"); } catch (_) { window.location.hash = "#admin"; }
-          }
           if (canAccessAdmin(currentUser())) setAdminMod("dashboard");
           else navigate("adminlogin", p, "user");
         } else {
-          if (isAdminHash(window.location.hash)) {
-            try { window.history.pushState(null, "", window.location.pathname + window.location.search); } catch (_) { window.location.hash = ""; }
-          }
           navigate(scr, p, "user");
         }
         break;
       }
       case "go-users-site": {
-        if (window.location.hash) {
-          try { window.history.pushState(null, "", window.location.pathname + window.location.search); } catch (_) { window.location.hash = ""; }
-        }
+        ui.adminDrawerOpen = false;
         ui.playingVideoId = "";
         navigate(currentUser() ? "home" : "splash", {}, "user");
         break;
       }
       case "go-admin-home": {
-        if (!isAdminHash(window.location.hash)) {
-          try { window.history.pushState(null, "", window.location.pathname + window.location.search + "#admin"); } catch (_) { window.location.hash = "#admin"; }
-        }
+        ui.adminDrawerOpen = false;
         if (canAccessAdmin(currentUser())) setAdminMod("dashboard");
         else navigate("adminlogin", {}, "user");
         break;
       }
       case "logout-keep-admin":
+        ui.navHistory = [];
+        ui.adminHistory = [];
         logout({ stayOnAdmin: true });
         toast("आप लॉगआउट हो गए। अब अधिकृत Admin खाते से लॉगिन करें।");
         break;
       case "set-view":
-        if (btn.dataset.view === "admin") {
-          if (!isAdminHash(window.location.hash)) {
-            try { window.history.pushState(null, "", window.location.pathname + window.location.search + "#admin"); } catch (_) { window.location.hash = "#admin"; }
-          }
-        }
         setView(btn.dataset.view);
         break;
-      case "admin-mod":
+      case "admin-mod": {
+        const prevMod = getSession().adminMod || "dashboard";
+        const nextMod = btn.dataset.mod || "dashboard";
+        if (getSession().view === "admin" && prevMod !== nextMod) {
+          ui.adminHistory.push(prevMod);
+          if (ui.adminHistory.length > 30) ui.adminHistory.shift();
+        }
         ui.adminDrawerOpen = false;
-        setAdminMod(btn.dataset.mod);
+        setAdminMod(nextMod);
         break;
+      }
       case "toggle-admin-drawer":
         ui.adminDrawerOpen = !ui.adminDrawerOpen;
         renderApp();
@@ -527,16 +581,14 @@ document.addEventListener("click", async (e) => {
         if (ui.deferredPrompt && !ui.isInstalled) {
           await triggerRealInstall();
         } else {
-          ui.modal = { type: "install" };
-          renderModal();
+          openModal({ type: "install" });
         }
         break;
       case "pwa-prompt-now":
         await triggerRealInstall();
         break;
       case "close-modal":
-        ui.modal = null;
-        renderModal();
+        closeModal();
         break;
       case "fill-demo": {
         const m = btn.dataset.mobile;
@@ -556,6 +608,8 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "logout":
+        ui.navHistory = [];
+        ui.adminHistory = [];
         logout();
         toast("आप सफलतापूर्वक लॉगआउट हो गए।");
         break;
@@ -577,7 +631,7 @@ document.addEventListener("click", async (e) => {
         break;
       case "open-banner": {
         const b = db.banners.find((x) => x.id === btn.dataset.id);
-        if (b) { ui.modal = { type: "banner", data: b }; renderModal(); }
+        if (b) openModal({ type: "banner", data: b });
         break;
       }
       case "join-membership":
@@ -637,8 +691,7 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "share-app":
-        ui.modal = { type: "share" };
-        renderModal();
+        openModal({ type: "share" });
         break;
       case "native-share-app": {
         const shareUrl = getOfficialShareUrl(db);
@@ -765,6 +818,10 @@ document.addEventListener("click", async (e) => {
       case "adm-rm-cmt":
         updateCommentStatus(btn.dataset.pid, btn.dataset.cid, "remove");
         break;
+      case "adm-del-notif":
+        deleteNotification(btn.dataset.id);
+        toast("सूचना हटाई गई।");
+        break;
       case "adm-toggle-setting": {
         const key = btn.dataset.key;
         mutate((d) => { d.settings[key] = !d.settings[key]; }, `सेटिंग ${key} बदली`);
@@ -806,12 +863,12 @@ document.addEventListener("click", async (e) => {
       // ---- v4.1.0 USER & ADMIN ACTIONS ----
       case "open-listing": {
         const l = (db.listings || []).find((x) => x.id === btn.dataset.id);
-        if (l) { ui.modal = { type: "listing", data: l }; renderModal(); }
+        if (l) openModal({ type: "listing", data: l });
         break;
       }
       case "open-gallery-img": {
         const g = (db.gallery || []).find((x) => x.id === btn.dataset.id);
-        if (g) { ui.modal = { type: "gallery", data: g }; renderModal(); }
+        if (g) openModal({ type: "gallery", data: g });
         break;
       }
       case "filter-gallery":
@@ -826,12 +883,12 @@ document.addEventListener("click", async (e) => {
       }
       case "adm-view-user": {
         const usr = db.users.find((x) => x.id === btn.dataset.id);
-        if (usr) { ui.modal = { type: "adm-user-view", data: usr }; renderModal(); }
+        if (usr) openModal({ type: "adm-user-view", data: usr });
         break;
       }
       case "adm-edit-user": {
         const usr = db.users.find((x) => x.id === btn.dataset.id);
-        if (usr) { ui.modal = { type: "adm-user-edit", data: usr }; renderModal(); }
+        if (usr) openModal({ type: "adm-user-edit", data: usr });
         break;
       }
       case "adm-user-status":
@@ -840,7 +897,7 @@ document.addEventListener("click", async (e) => {
         break;
       case "adm-preview-banner": {
         const b = db.banners.find((x) => x.id === btn.dataset.id);
-        if (b) { ui.modal = { type: "banner", data: b }; renderModal(); }
+        if (b) openModal({ type: "banner", data: b });
         break;
       }
       case "adm-edit-post":
@@ -1075,6 +1132,7 @@ document.addEventListener("submit", async (e) => {
           confirmPin: fd.get("confirmPin"),
           location,
         });
+        setAdminMod("dashboard", {}, { replaceHistory: true });
         toast("🎉 प्रथम Super Admin खाता बन गया! Admin Console खुला।");
         break;
       }
@@ -1225,6 +1283,24 @@ document.addEventListener("submit", async (e) => {
         navigate("members", { q: fd.get("q") || "", state: fd.get("state") || "" });
         break;
       // ---- ADMIN FORMS ----
+      case "adm-add-user": {
+        const location = readLocationFromForm(form, "admaddloc");
+        const created = await adminCreateMember({
+          name: fd.get("name"),
+          mobile: fd.get("mobile"),
+          pin: fd.get("pin"),
+          confirmPin: fd.get("confirmPin"),
+          gotra: fd.get("gotra"),
+          bloodGroup: fd.get("bloodGroup"),
+          bio: fd.get("bio"),
+          role: fd.get("role") || "member",
+          approveMember: Boolean(form.querySelector('[name="approveMember"]')?.checked),
+          location,
+        });
+        toast(`✅ नया सदस्य जोड़ा गया: ${created.name}${created.memberNo ? ` (${created.memberNo})` : ""}`);
+        setAdminMod("users", {});
+        break;
+      }
       case "adm-user-search":
         setAdminMod("users", { q: fd.get("q") || "", state: fd.get("state") || "", status: fd.get("status") || "", role: fd.get("role") || "" });
         break;
@@ -1240,8 +1316,7 @@ document.addEventListener("submit", async (e) => {
           adminRole: form.querySelector('[name="adminRole"]') ? String(fd.get("adminRole") || "") : undefined,
           location,
         });
-        ui.modal = null;
-        renderModal();
+        closeModal();
         toast("✅ उपयोगकर्ता विवरण अपडेट हुआ!");
         break;
       }
@@ -1579,46 +1654,132 @@ async function boot() {
     toast("📴 आप ऑफ़लाइन हैं — कैश्ड डेटा उपलब्ध है।");
   });
 
-  function handleHashRoute() {
+  const VALID_USER_SCREENS = new Set([
+    "splash", "login", "pin", "newpin", "register", "upin",
+    "home", "listings", "gallery", "members", "notifications",
+    "post", "create", "mylist", "profile", "account", "membership",
+    "editprofile", "settings", "help", "idcard", "officercard",
+    "appointment", "rolehelp", "verify", "leaders", "lapply",
+    "lreview", "lsuccess", "lcontact", "reports", "report",
+  ]);
+  const PUBLIC_SCREENS = new Set(["splash", "login", "pin", "newpin", "register", "verify", "adminlogin"]);
+
+  function applyHashRoute({ isInitial = false, state = null, fromPop = false } = {}) {
+    // 1. If a modal was open and Back was pressed, close modal first and stay on page!
+    if (fromPop && (ui.modal || ui.modalHistoryActive) && !state?.beModal) {
+      closeModal({ fromPopState: true });
+      return;
+    }
+
     const { path, query } = parseHashRoute(window.location.hash || "");
     const u = currentUser();
     const s = getSession();
 
+    // 2. Public QR Verify route
     if (path === "verify") {
-      const code = query.get("code") || "";
+      const code = query.get("code") || state?.params?.code || "";
+      const opts = { pushHistory: false, replaceHistory: isInitial };
       if (code && isCloudMode()) {
-        verifyByCodeCloud(code).then((cloudResult) => navigate("verify", { code, cloudResult }, "user"));
+        verifyByCodeCloud(code).then((cloudResult) => navigate("verify", { code, cloudResult }, "user", opts));
       } else {
-        navigate("verify", { code }, "user");
+        navigate("verify", { code }, "user", opts);
       }
       return;
     }
 
+    // 3. Admin routes (#admin, #admin/, #admin/dashboard, #admin/banners, ...)
     if (path === "admin" || path.startsWith("admin/")) {
       if (canAccessAdmin(u)) {
         const reqMod = path.startsWith("admin/") ? path.slice(6).split("/")[0] : "";
-        const targetMod = reqMod && hasAdminMod(u, reqMod) ? reqMod : (s.adminMod || "dashboard");
-        setAdminMod(targetMod);
+        const targetMod = reqMod && hasAdminMod(u, reqMod) ? reqMod : (reqMod ? "dashboard" : (state?.adminMod || s.adminMod || "dashboard"));
+        // Deep-link safety: if user opened #admin/banners directly with no history, insert #admin/dashboard underneath!
+        if (isInitial && targetMod !== "dashboard" && !window.history.state?.beRoute) {
+          try {
+            window.history.replaceState(
+              { beRoute: true, view: "admin", screen: "home", adminMod: "dashboard", params: {} },
+              "",
+              window.location.pathname + window.location.search + "#admin/dashboard"
+            );
+            window.history.pushState(
+              { beRoute: true, view: "admin", screen: "home", adminMod: targetMod, params: {} },
+              "",
+              window.location.pathname + window.location.search + `#admin/${encodeURIComponent(targetMod)}`
+            );
+          } catch (_) {}
+          setAdminMod(targetMod, state?.params || {}, { pushHistory: false, instant: true });
+          return;
+        }
+        setAdminMod(targetMod, state?.params || {}, { pushHistory: false, replaceHistory: isInitial, instant: true });
       } else {
-        navigate("adminlogin", {}, "user");
+        resetHistoryDepth();
+        navigate("adminlogin", {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
       }
       return;
     }
 
-    // Users URL (no #admin / #verify): ALWAYS clear stale Admin screen/view state!
-    if (s.view === "admin" || s.screen === "adminlogin") {
-      navigate(u ? "home" : "splash", {}, "user");
+    // 4. Post detail deep route (#post/<id>)
+    if (path.startsWith("post/")) {
+      const postId = decodeURIComponent(path.slice(5).split("/")[0] || "");
+      if (!u) {
+        navigate("login", {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
+        return;
+      }
+      if (isInitial && !window.history.state?.beRoute) {
+        try {
+          window.history.replaceState(
+            { beRoute: true, view: "user", screen: "home", adminMod: "dashboard", params: {} },
+            "",
+            window.location.pathname + window.location.search + "#home"
+          );
+          window.history.pushState(
+            { beRoute: true, view: "user", screen: "post", adminMod: "dashboard", params: { postId } },
+            "",
+            window.location.pathname + window.location.search + `#post/${encodeURIComponent(postId)}`
+          );
+        } catch (_) {}
+      }
+      if (postId) subscribePostComments(postId);
+      navigate("post", { ...(state?.params || {}), postId }, "user", { pushHistory: false, instant: true });
       return;
     }
-    if (!u && !["splash", "login", "pin", "newpin", "register", "verify"].includes(s.screen)) {
-      navigate("splash", {}, "user");
+
+    // 5. Explicit User screen hashes (#home, #listings, #gallery, #members, #profile, etc.)
+    const topSeg = path.split("/")[0];
+    if (topSeg && VALID_USER_SCREENS.has(topSeg)) {
+      if (!u && !PUBLIC_SCREENS.has(topSeg)) {
+        navigate("login", {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
+        return;
+      }
+      if (isInitial && u && topSeg !== "home" && !PUBLIC_SCREENS.has(topSeg) && !window.history.state?.beRoute) {
+        try {
+          window.history.replaceState(
+            { beRoute: true, view: "user", screen: "home", adminMod: "dashboard", params: {} },
+            "",
+            window.location.pathname + window.location.search + "#home"
+          );
+          window.history.pushState(
+            { beRoute: true, view: "user", screen: topSeg, adminMod: "dashboard", params: state?.params || {} },
+            "",
+            window.location.pathname + window.location.search + `#${encodeURIComponent(topSeg)}`
+          );
+        } catch (_) {}
+        navigate(topSeg, state?.params || {}, "user", { pushHistory: false, instant: true });
+        return;
+      }
+      navigate(topSeg, state?.params || {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
       return;
     }
-    renderApp();
+
+    // 6. Root URL ("" or "#"): ALWAYS clear stale Admin screen/view state and show User Home/Splash!
+    const targetScreen = u ? "home" : "splash";
+    navigate(targetScreen, {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
   }
-  handleHashRoute();
-  window.addEventListener("hashchange", handleHashRoute);
-  window.addEventListener("popstate", handleHashRoute);
+
+  applyHashRoute({ isInitial: true, state: window.history.state });
+  window.addEventListener("popstate", (ev) => applyHashRoute({ state: ev.state, fromPop: true }));
+  window.addEventListener("hashchange", () => {
+    if (!window.history.state?.beModal) applyHashRoute({ state: window.history.state, fromPop: false });
+  });
 
   // Gentle auto-rotation for home carousel (every 6s)
   ui.lastTimer = setInterval(() => {

@@ -8,7 +8,7 @@
    - Full offline fallback to cached app shell when network is unavailable.
    ============================================================================ */
 
-const CACHE_NAME = "brahmin-ekta-v4.1.0-panels";
+const CACHE_NAME = "brahmin-ekta-v4.1.1-uxfix";
 const APP_SHELL = [
   "./",
   "./index.html",

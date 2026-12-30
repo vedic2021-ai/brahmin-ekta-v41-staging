@@ -8,6 +8,7 @@
 import { esc, safeUrl } from "../utils/crypto.js";
 import { icon } from "../components/icons.js";
 import { barChartSvg } from "../components/charts.js";
+import { locationPickerHtml } from "../components/ui.js";
 import { ADMIN_ROLES, ADMIN_MODULES_META } from "../data/seed.js";
 import { INDIA_STATES, ORG_LEVELS, formatLocation } from "../data/india-locations.js";
 import {
@@ -20,6 +21,57 @@ import {
   SPARK_QUOTA_LIMITS,
 } from "../services/store.js";
 import { APP_CONFIG } from "../config.js";
+
+const QUICK_JUMP_MODS = [
+  ["dashboard", "🏠 डैशबोर्ड"],
+  ["banners", "🖼️ बैनर"],
+  ["posts", "📝 पोस्ट"],
+  ["listing", "📋 लिस्टिंग"],
+  ["branding", "🎨 लोगो"],
+  ["users", "👥 सदस्य"],
+  ["content", "📢 नोटिस"],
+  ["notify", "🔔 सूचनाएँ"],
+  ["categories", "🗂️ श्रेणियाँ"],
+  ["homesections", "🧩 होम सेक्शन"],
+  ["org", "🏛️ संगठन"],
+  ["designations", "🏅 पदनाम"],
+  ["gallery", "🖼️ गैलरी"],
+  ["security", "🔐 सुरक्षा"],
+  ["backup", "💾 बैकअप"],
+];
+
+const QUICK_ACTION_TILES = [
+  ["banners", "🖼️", "बैनर प्रबंधन", "+ नया बैनर · Edit · ON/OFF · Delete", "linear-gradient(135deg,#6D28D9,#8B5CF6)"],
+  ["posts", "📝", "नई पोस्ट / वीडियो", "बनाएँ · Edit · Feature · Publish", "linear-gradient(135deg,#0B69A3,#0284C7)"],
+  ["listing", "📋", "लिस्टिंग्स प्रबंधन", "+ जोड़ें · Approve · Reject · Delete", "linear-gradient(135deg,#C24E06,#E86A17)"],
+  ["branding", "🎨", "लोगो व ब्रांडिंग", "लोगो बदलें · नाम · टैगलाइन · फ़ुटर", "linear-gradient(135deg,#6B141E,#9F1239)"],
+  ["users", "👥", "सदस्य जोड़ें / बदलें", "+ नया सदस्य · खोज · Edit · Block", "linear-gradient(135deg,#147A46,#16A34A)"],
+  ["content", "📢", "नोटिस / घोषणा", "आधिकारिक नोटिस Add · Edit · Delete", "linear-gradient(135deg,#B45309,#D97706)"],
+  ["notify", "🔔", "ब्रॉडकास्ट सूचनाएँ", "सभी या राज्यवार सूचना भेजें", "linear-gradient(135deg,#0F766E,#14B8A6)"],
+  ["categories", "🗂️", "श्रेणियाँ व उप-श्रेणी", "लिस्टिंग/पोस्ट Categories प्रबंधन", "linear-gradient(135deg,#4338CA,#6366F1)"],
+  ["homesections", "🧩", "होम पेज सेक्शन", "9 सेक्शन ON/OFF · क्रम ▲/▼ · मेनू", "linear-gradient(135deg,#7E22CE,#A855F7)"],
+  ["org", "🏛️", "संगठन व समितियाँ", "प्रोफ़ाइल · समिति · सदस्य आवंटन", "linear-gradient(135deg,#4A0B13,#7F1D1D)"],
+  ["designations", "🏅", "पदनाम प्रबंधन", "नया पद जोड़ें · क्रम · ON/OFF", "linear-gradient(135deg,#A16207,#CA8A04)"],
+  ["gallery", "🖼️", "गैलरी व मीडिया", "फ़ोटो अपलोड · एल्बम · Delete", "linear-gradient(135deg,#BE185D,#DB2777)"],
+];
+
+function adminModuleHead(title, previewScreen = "", previewLabel = "User Panel में देखें ↗") {
+  return `
+    <div class="be-adm-modhead">
+      <div class="be-adm-modhead__top">
+        <button type="button" class="be-backbtn be-adm-backbtn" data-act="adm-back" title="पिछले Admin पेज / डैशबोर्ड पर वापस जाएँ">
+          ${icon("back", 16)} <span>डैशबोर्ड पर वापस</span>
+        </button>
+        ${
+          previewScreen
+            ? `<button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-preview-user" data-screen="${esc(previewScreen)}">${esc(previewLabel)}</button>`
+            : ""
+        }
+      </div>
+      <h2>${esc(title)}</h2>
+    </div>
+  `;
+}
 
 function modCount(id) {
   const db = getDb();
@@ -46,6 +98,7 @@ export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, 
   const u = currentUser();
   const allowedMods = ADMIN_MODULES_META.filter((m) => hasAdminMod(u, m.id));
   const current = allowedMods.some((m) => m.id === activeMod) ? activeMod : (allowedMods[0]?.id || "dashboard");
+  const quickChips = QUICK_JUMP_MODS.filter(([id]) => allowedMods.some((m) => m.id === id));
 
   const groups = {};
   for (const m of allowedMods) {
@@ -55,18 +108,30 @@ export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, 
 
   return `
     <div class="be-admin-shell" data-admin-mod="${esc(current)}">
-      <div class="be-row-between" style="grid-column:1/-1">
+      <div class="be-row-between be-admin-topbar" style="grid-column:1/-1">
         <div class="be-row">
           <button type="button" class="be-btn be-btn--maroon be-btn--sm be-admin-menu-toggle" data-act="toggle-admin-drawer">
-            ${icon("menu", 16)} Admin मेनू (${allowedMods.length})
+            ${icon("menu", 16)} सभी ${allowedMods.length}
           </button>
           <div>
             <b style="color:#FFD966;font-size:17px">🛡️ BRAHMIN EKTA Admin Control Center</b>
             <div class="be-hint" style="color:rgba(255,238,200,.88)">${esc(u?.name)} · रोल: <b>${esc(ADMIN_ROLES[u?.adminRole]?.label || u?.adminRole)}</b> · सभी ${allowedMods.length} मॉड्यूल</div>
           </div>
         </div>
-        <button type="button" class="be-btn be-btn--sm" data-act="go-users-site">${icon("home", 14)} User Website देखें</button>
+        <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="go-users-site">${icon("home", 14)} User Website देखें</button>
       </div>
+
+      <nav class="be-admin-quickbar" aria-label="त्वरित Admin नेविगेशन" style="grid-column:1/-1">
+        ${quickChips
+          .map(([id, lbl]) => {
+            const cnt = modCount(id);
+            return `<button type="button" class="be-adm-chip ${current === id ? "is-active" : ""}" data-act="admin-mod" data-mod="${id}">
+              <span>${esc(lbl)}</span>${cnt ? `<b class="be-adm-chip__cnt">${cnt}</b>` : ""}
+            </button>`;
+          })
+          .join("")}
+        <button type="button" class="be-adm-chip be-adm-chip--all" data-act="toggle-admin-drawer">☰ सभी ${allowedMods.length}</button>
+      </nav>
 
       <aside class="be-admin-side ${drawerOpen ? "is-open" : ""}" aria-label="Admin Navigation">
         <div class="be-admin-side__title">
@@ -140,21 +205,24 @@ function renderAdminModule(mod, params) {
 }
 
 // ============================================================================
-// A. DASHBOARD
+// A. DASHBOARD (12-Tile Quick Actions Hub + Live Stats + Status)
 // ============================================================================
 function modDashboard(db) {
+  const u = currentUser();
   const usage = estimateStorageUsage();
-  const activeUsers = db.users.filter((u) => u.status === "active").length;
-  const blockedUsers = db.users.filter((u) => u.status === "suspended").length;
-  const pendingMem = db.users.filter((u) => u.memberStatus === "pending").length;
+  const activeUsers = db.users.filter((x) => x.status === "active").length;
+  const blockedUsers = db.users.filter((x) => x.status === "suspended").length;
+  const pendingMem = db.users.filter((x) => x.memberStatus === "pending").length;
   const pendingLeaders = db.leaderApps.filter((a) => a.status === "pending").length;
   const pendingListings = (db.listings || []).filter((l) => l.status === "pending").length;
   const pendingPosts = db.posts.filter((p) => p.status === "pending").length;
   const totalPending = pendingMem + pendingLeaders + pendingListings + pendingPosts + db.reports.filter((r) => r.status === "pending").length;
 
+  const allowedQuickTiles = QUICK_ACTION_TILES.filter(([id]) => hasAdminMod(u, id));
+
   const cards = [
     ["कुल उपयोगकर्ता", db.users.length, `${activeUsers} सक्रिय · ${blockedUsers} ब्लॉक`, "linear-gradient(135deg,#6B141E,#A32433)", "users"],
-    ["सक्रिय सदस्य", db.users.filter((u) => u.isMember && u.memberStatus === "approved").length, `${pendingMem} लंबित सदस्यता`, "linear-gradient(135deg,#147A46,#22A863)", "membership"],
+    ["सक्रिय सदस्य", db.users.filter((x) => x.isMember && x.memberStatus === "approved").length, `${pendingMem} लंबित सदस्यता`, "linear-gradient(135deg,#147A46,#22A863)", "membership"],
     ["कुल पोस्ट्स / वीडियो", db.posts.length, `${db.posts.filter((p) => p.status === "published").length} प्रकाशित · ${pendingPosts} लंबित`, "linear-gradient(135deg,#0B69A3,#1E8BC3)", "posts"],
     ["कुल लिस्टिंग्स", (db.listings || []).length, `${(db.listings || []).filter((l) => l.published && l.status === "approved").length} लाइव · ${pendingListings} लंबित`, "linear-gradient(135deg,#C24E06,#E86A17)", "listing"],
     ["कुल लंबित स्वीकृतियाँ", totalPending, "तत्काल समीक्षा कतार", "linear-gradient(135deg,#991B1B,#DC2626)", "moderation"],
@@ -164,8 +232,8 @@ function modDashboard(db) {
   ];
 
   const byState = {};
-  for (const u of db.users) {
-    const st = u.location?.state || "अन्य";
+  for (const x of db.users) {
+    const st = x.location?.state || "अन्य";
     byState[st] = (byState[st] || 0) + 1;
   }
   const chartItems = Object.entries(byState).map(([label, value]) => ({ label, value }));
@@ -184,6 +252,29 @@ function modDashboard(db) {
           ${cs.mode === "cloud" ? "☁️ Firebase Spark LIVE" : "💾 Local Standalone Mode"} · ${cs.online ? "Online" : "Offline"}
         </span>
       </div>
+
+      <div class="be-card be-card--warm">
+        <div class="be-row-between" style="margin-bottom:10px">
+          <h3 class="be-card__title" style="margin:0">⚡ त्वरित प्रबंधन (यहाँ से सीधे Add / Edit / Delete करें)</h3>
+          <span class="be-chip be-chip--gold">${allowedQuickTiles.length} मुख्य नियंत्रण</span>
+        </div>
+        <div class="be-adm-qhub">
+          ${allowedQuickTiles
+            .map(
+              ([mod, emoji, title, sub, bg]) => `
+            <button type="button" class="be-adm-qtile" data-act="admin-mod" data-mod="${mod}">
+              <span class="be-adm-qtile__ic" style="background:${bg}">${emoji}</span>
+              <span class="be-adm-qtile__txt">
+                <b>${esc(title)}</b>
+                <small>${esc(sub)}</small>
+              </span>
+              <span class="be-adm-qtile__arr">›</span>
+            </button>`
+            )
+            .join("")}
+        </div>
+      </div>
+
       <div class="be-dgrid">
         ${cards
           .map(
@@ -196,6 +287,7 @@ function modDashboard(db) {
           )
           .join("")}
       </div>
+
       <div class="be-grid-2">
         <div class="be-card be-card--warm">
           <h3 class="be-card__title">राज्यवार सदस्य वितरण</h3>
@@ -218,6 +310,7 @@ function modDashboard(db) {
           </div>
         </div>
       </div>
+
       <div class="be-card">
         <div class="be-row-between" style="margin-bottom:8px"><h3 class="be-card__title" style="margin:0">हालिया गतिविधियाँ (Audit Log)</h3><button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="audit">सभी देखें ›</button></div>
         ${db.auditLogs.slice(0, 6).map((a) => `<div class="be-row-between" style="padding:6px 0;border-bottom:1px solid var(--be-border);font-size:12.5px"><span><b>${esc(a.action)}</b> ${a.target ? `· ${esc(a.target)}` : ""}</span><small class="be-muted">${esc(a.actorName)} · ${new Date(a.at).toLocaleTimeString("en-IN")}</small></div>`).join("") || `<p class="be-hint">अभी कोई गतिविधि नहीं है।</p>`}
@@ -236,7 +329,7 @@ function modAnalytics(db) {
   }
   return `
     <div class="be-stack">
-      <h2>रिपोर्ट्स एवं आँकड़े (Analytics)</h2>
+      ${adminModuleHead("रिपोर्ट्स एवं आँकड़े (Analytics)")}
       <div class="be-grid-2">
         <div class="be-card"><h3 class="be-card__title">राज्यवार उपयोगकर्ता</h3>${barChartSvg(Object.entries(states).map(([label, value]) => ({ label, value })))}</div>
         <div class="be-card"><h3 class="be-card__title">रोल विभाजन</h3>${barChartSvg(Object.entries(roles).map(([label, value]) => ({ label, value })), { color: "#6B141E" })}</div>
@@ -267,7 +360,43 @@ function modUsers(db, params = {}) {
   );
   return `
     <div class="be-stack">
-      <h2>संपूर्ण उपयोगकर्ता प्रबंधन (${list.length} / ${db.users.length})</h2>
+      ${adminModuleHead(`संपूर्ण उपयोगकर्ता एवं सदस्य प्रबंधन (${list.length} / ${db.users.length})`, "members", "सदस्य सूची देखें ↗")}
+
+      <details class="be-card be-adm-add-panel" open>
+        <summary class="be-adm-add-summary">➕ नया सदस्य जोड़ें (Add New Member — PBKDF2-SHA256 सुरक्षित PIN)</summary>
+        <form class="be-stack-sm" data-form="adm-add-user" style="margin-top:12px">
+          <div class="be-grid-2">
+            <div class="be-field"><label>पूरा नाम *</label><input name="name" required placeholder="उदा. पं. राघवेंद्र शर्मा" /></div>
+            <div class="be-field"><label>मोबाइल नंबर (10 अंक) *</label><input name="mobile" type="tel" inputmode="numeric" maxlength="10" minlength="10" required placeholder="9876543210" /></div>
+            <div class="be-field"><label>गोत्र (वैकल्पिक)</label><input name="gotra" placeholder="उदा. भारद्वाज, वशिष्ठ" /></div>
+            <div class="be-field"><label>रक्त समूह (Blood Group)</label>
+              <select name="bloodGroup">
+                <option value="">— चुनें —</option>
+                ${["A+","A-","B+","B-","O+","O-","AB+","AB-"].map((bg) => `<option value="${bg}">${bg}</option>`).join("")}
+              </select>
+            </div>
+            <div class="be-field"><label>रोल (Role)</label>
+              <select name="role">
+                <option value="member" selected>member (सक्रिय सदस्य)</option>
+                <option value="public">public (सामान्य उपयोगकर्ता)</option>
+                <option value="officer">officer (पदाधिकारी)</option>
+              </select>
+            </div>
+            <div class="be-field"><label>परिचय / टिप्पणी</label><input name="bio" placeholder="संक्षिप्त परिचय (वैकल्पिक)" /></div>
+          </div>
+          ${locationPickerHtml({ prefix: "admaddloc", value: {}, required: true })}
+          <div class="be-grid-2">
+            <div class="be-field"><label>अस्थायी लॉगिन PIN (4–6 अंक, मजबूत) *</label><input name="pin" type="password" inputmode="numeric" minlength="4" maxlength="6" required placeholder="कमजोर PIN जैसे 1234 अस्वीकृत" /></div>
+            <div class="be-field"><label>PIN पुष्टि *</label><input name="confirmPin" type="password" inputmode="numeric" minlength="4" maxlength="6" required placeholder="वही PIN दोबारा दर्ज करें" /></div>
+          </div>
+          <label class="be-row" style="font-size:13px"><input type="checkbox" name="approveMember" checked style="width:18px;height:18px" /> तुरंत निःशुल्क सदस्यता स्वीकृत कर डिजिटल QR सदस्य संख्या (BE-IND-XXXX) जारी करें</label>
+          <div class="be-row">
+            <button type="submit" class="be-btn be-btn--primary be-btn--sm">+ नया सदस्य जोड़ें व सेव करें</button>
+            <span class="be-hint">PIN केवल PBKDF2-SHA256 हैश के रूप में सहेजा जाएगा।</span>
+          </div>
+        </form>
+      </details>
+
       <form class="be-card be-grid-3" data-form="adm-user-search">
         <div class="be-field"><label>खोजें</label><input name="q" value="${esc(params.q || "")}" placeholder="नाम, मोबाइल, सदस्य सं. या जिला..." /></div>
         <div class="be-field"><label>राज्य / UT</label>
@@ -333,7 +462,7 @@ function modMembership(db) {
   const approved = db.users.filter((u) => u.isMember && u.memberStatus === "approved");
   return `
     <div class="be-stack">
-      <h2>सदस्यता स्वीकृति प्रबंधन</h2>
+      ${adminModuleHead("सदस्यता स्वीकृति प्रबंधन", "members", "सदस्य सूची देखें ↗")}
       <div class="be-alert be-alert--info"><span>स्वतः स्वीकृति (Auto-Approve) सेटिंग अभी <b>${db.settings.membershipAutoApprove ? "ON" : "OFF"}</b> है। इसे <b>App Settings</b> से बदल सकते हैं।</span></div>
       <div class="be-card">
         <h3 class="be-card__title">लंबित आवेदन (${pending.length})</h3>
@@ -368,7 +497,7 @@ function modDirectory(db, params) {
   const list = db.users.filter((u) => !fState || u.location?.state === fState);
   return `
     <div class="be-stack">
-      <h2>लोकेशन-वाइज सदस्य निर्देशिका (All India)</h2>
+      ${adminModuleHead("लोकेशन-वाइज सदस्य निर्देशिका (All India)", "members", "सदस्य सूची देखें ↗")}
       <form class="be-row" data-form="adm-dir-filter">
         <select name="state" style="min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px">
           <option value="">सभी 28 राज्य व 8 UT</option>
@@ -387,7 +516,7 @@ function modIdCards(db) {
   const members = db.users.filter((u) => u.isMember && u.memberStatus === "approved");
   return `
     <div class="be-stack">
-      <h2>डिजिटल QR ID कार्ड सूची (${members.length})</h2>
+      ${adminModuleHead(`डिजिटल QR ID कार्ड सूची (${members.length})`, "idcard", "ID कार्ड देखें ↗")}
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>पहचान संख्या</th><th>नाम</th><th>पद</th><th>सत्यापन</th></tr></thead><tbody>
         ${members
           .map(
@@ -409,7 +538,7 @@ function modOrg(db, params = {}) {
   const committees = [...(db.committees || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      <h2>संगठन विवरण एवं समितियाँ (Organization Management)</h2>
+      ${adminModuleHead("संगठन विवरण एवं समितियाँ (Organization Management)", "home", "User होम देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-save-org">
         <h3 class="be-card__title">1. मुख्य संगठन प्रोफ़ाइल</h3>
         <div class="be-grid-2">
@@ -485,7 +614,7 @@ function modLeaders(db, params) {
   const list = db.leaderApps.filter((a) => a.status === tab);
   return `
     <div class="be-stack">
-      <h2>पदाधिकारी आवेदन प्रबंधन</h2>
+      ${adminModuleHead("पदाधिकारी आवेदन प्रबंधन", "leaders", "पदाधिकारी देखें ↗")}
       <div class="be-tabs">
         ${tabs.map(([k, l]) => `<button type="button" class="be-tab ${k === tab ? "is-active" : ""}" data-act="adm-ltab" data-tab="${k}">${l} (${db.leaderApps.filter((a) => a.status === k).length})</button>`).join("")}
       </div>
@@ -518,7 +647,7 @@ function modOfficers(db) {
   const officers = db.leaderApps.filter((a) => a.status === "approved");
   return `
     <div class="be-stack">
-      <h2>नियुक्त सक्रिय पदाधिकारी (${officers.length})</h2>
+      ${adminModuleHead(`नियुक्त सक्रिय पदाधिकारी (${officers.length})`, "leaders", "पदाधिकारी देखें ↗")}
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>नियुक्ति सं.</th><th>नाम</th><th>पद</th><th>कार्यक्षेत्र</th><th>कार्रवाई</th></tr></thead><tbody>
         ${officers
           .map(
@@ -534,7 +663,7 @@ function modOfficers(db) {
 function modLeaderRequests(db) {
   return `
     <div class="be-stack">
-      <h2>पदाधिकारी सहायता अनुरोध (${db.leaderRequests.length})</h2>
+      ${adminModuleHead(`पदाधिकारी सहायता अनुरोध (${db.leaderRequests.length})`)}
       ${
         db.leaderRequests.length
           ? db.leaderRequests
@@ -561,7 +690,7 @@ function modDesignations(db, params = {}) {
   const sorted = [...db.designations].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
   return `
     <div class="be-stack">
-      <h2>पदनाम (Designations) प्रबंधन</h2>
+      ${adminModuleHead("पदनाम (Designations) प्रबंधन", "leaders", "पदाधिकारी देखें ↗")}
       <form class="be-card be-row" data-form="adm-add-desig" style="flex-wrap:wrap">
         <input name="name" placeholder="नया पदनाम लिखें (उदा. युवा प्रकोष्ठ अध्यक्ष)" required style="flex:1;min-width:180px;min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
         <select name="level" style="min-height:40px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:10px">
@@ -603,7 +732,7 @@ function modDesignations(db, params = {}) {
 function modHierarchy(db) {
   return `
     <div class="be-stack">
-      <h2>संगठन संरचना व कस्टम लोकेशन जोड़ें (All India)</h2>
+      ${adminModuleHead("संगठन संरचना व कस्टम लोकेशन जोड़ें (All India)")}
       <p class="be-hint">मूल डेटाबेस में सभी 28 राज्य व 8 केंद्र शासित प्रदेश पहले से हैं। नीचे से अतिरिक्त जिला/ब्लॉक/पंचायत जोड़ सकते हैं।</p>
       <form class="be-card be-grid-3" data-form="adm-add-loc">
         <div class="be-field"><label>राज्य *</label><select name="state" required>${INDIA_STATES.map((s) => `<option value="${esc(s.name)}">${esc(s.hi)}</option>`).join("")}</select></div>
@@ -626,7 +755,7 @@ function modBanners(db, params = {}) {
   const sorted = [...db.banners].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      <h2>बैनर प्रबंधन (Banner Management)</h2>
+      ${adminModuleHead("बैनर प्रबंधन (Banner Management)", "home", "User होम पर देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-add-banner">
         <h3 class="be-card__title">+ नया बैनर जोड़ें</h3>
         <div class="be-grid-2">
@@ -700,7 +829,7 @@ function modPosts(db, params = {}) {
 
   return `
     <div class="be-stack">
-      <h2>पोस्ट एवं कंटेंट प्रबंधन (${list.length} / ${db.posts.length})</h2>
+      ${adminModuleHead(`पोस्ट एवं कंटेंट प्रबंधन (${list.length} / ${db.posts.length})`, "home", "User फ़ीड में देखें ↗")}
       <form class="be-card be-stack-sm" data-form="create-post">
         <h3 class="be-card__title">+ नई पोस्ट / घोषणा / वीडियो बनाएँ</h3>
         <div class="be-grid-3">
@@ -784,7 +913,7 @@ function modListing(db, params = {}) {
 
   return `
     <div class="be-stack">
-      <h2>लिस्टिंग प्रबंधन (Listing Management — ${items.length})</h2>
+      ${adminModuleHead(`लिस्टिंग प्रबंधन (Listing Management — ${items.length})`, "listings", "User लिस्टिंग्स देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-add-listing">
         <h3 class="be-card__title">+ नई लिस्टिंग जोड़ें</h3>
         <div class="be-grid-2">
@@ -861,7 +990,7 @@ function modCategories(db, params = {}) {
   const sorted = [...(db.categories || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      <h2>श्रेणियाँ एवं उप-श्रेणियाँ (Categories — ${sorted.length})</h2>
+      ${adminModuleHead(`श्रेणियाँ एवं उप-श्रेणियाँ (Categories — ${sorted.length})`, "listings", "User लिस्टिंग्स देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-add-cat">
         <div class="be-grid-3">
           <div class="be-field"><label>श्रेणी नाम *</label><input name="name" required placeholder="उदा. रोजगार सहायता" /></div>
@@ -902,7 +1031,7 @@ function modContent(db, params = {}) {
   const sorted = [...(db.announcements || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      <h2>आधिकारिक घोषणाएँ एवं नोटिस बोर्ड (${sorted.length})</h2>
+      ${adminModuleHead(`आधिकारिक घोषणाएँ एवं नोटिस बोर्ड (${sorted.length})`, "home", "User नोटिस देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-add-ann">
         <div class="be-grid-2">
           <div class="be-field"><label>शीर्षक *</label><input name="title" required placeholder="घोषणा का शीर्षक" /></div>
@@ -945,7 +1074,7 @@ function modGallery(db, params = {}) {
   const sorted = [...(db.gallery || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      <h2>गैलरी एवं मीडिया प्रबंधन (${sorted.length})</h2>
+      ${adminModuleHead(`गैलरी एवं मीडिया प्रबंधन (${sorted.length})`, "gallery", "User गैलरी देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-add-gal">
         <div class="be-grid-2">
           <div class="be-field"><label>शीर्षक *</label><input name="title" required /></div>
@@ -991,7 +1120,7 @@ function modHomeSections(db) {
   const menus = [...(db.menuItems || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      <h2>होम पेज सेक्शन एवं मेनू नियंत्रण</h2>
+      ${adminModuleHead("होम पेज सेक्शन एवं मेनू नियंत्रण", "home", "User होम देखें ↗")}
       <p class="be-hint">किसी भी सेक्शन को OFF करते ही वह User Homepage से तुरंत हट जाएगा। क्रम ▲ / ▼ से बदलें।</p>
       <div class="be-card be-stack-sm">
         <h3 class="be-card__title">1. User Homepage Sections (9 सेक्शन)</h3>
@@ -1041,7 +1170,7 @@ function modBranding(db) {
   const s = db.settings;
   return `
     <div class="be-stack">
-      <h2>लोगो, ब्रांडिंग, फ़ुटर एवं संपर्क सेटिंग्स</h2>
+      ${adminModuleHead("लोगो, ब्रांडिंग, फ़ुटर एवं संपर्क सेटिंग्स", "home", "लोगो/फ़ुटर देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-save-branding">
         <div class="be-row" style="gap:14px">
           <img src="${esc(safeUrl(s.logoUrl) || "./assets/emblem-round.png")}" alt="Logo" style="width:68px;height:68px;border-radius:50%;border:2px solid #D4AF37;object-fit:cover" />
@@ -1072,7 +1201,7 @@ function modSharePoster(db) {
   const s = db.settings;
   return `
     <div class="be-stack">
-      <h2>शेयर पोस्टर एवं संदेश सेटिंग्स</h2>
+      ${adminModuleHead("शेयर पोस्टर एवं संदेश सेटिंग्स")}
       <form class="be-card be-stack-sm" data-form="adm-poster-cfg">
         <div class="be-field"><label>शेयर संदेश (WhatsApp / Social Share)</label><textarea name="shareMessage">${esc(s.shareMessage)}</textarea></div>
         <div class="be-field"><label>ऐप डाउनलोड / लाइव लिंक (Optional)</label><input name="appDownloadUrl" value="${esc(s.appDownloadUrl || "")}" placeholder="https://brahminekta.in" /></div>
@@ -1090,7 +1219,7 @@ function modModeration(db) {
   const pListings = (db.listings || []).filter((l) => l.status === "pending");
   return `
     <div class="be-stack">
-      <h2>मॉडरेशन क्यू (${queue.length} पोस्ट · ${pListings.length} लिस्टिंग)</h2>
+      ${adminModuleHead(`मॉडरेशन क्यू (${queue.length} पोस्ट · ${pListings.length} लिस्टिंग)`)}
       ${queue.map((p) => `<div class="be-card"><div class="be-row-between"><b>${esc(p.title)}</b><span class="be-chip be-chip--red">रिपोर्ट्स: ${(p.reports || []).length}</span></div><p class="be-hint" style="margin:6px 0">${esc(p.body)}</p><div class="be-row"><button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-toggle-post" data-id="${p.id}">Approve / Publish</button><button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="delete-post" data-id="${p.id}">हटाएँ</button></div></div>`).join("") || `<p class="be-hint">पोस्ट मॉडरेशन क्यू बिल्कुल साफ़ है!</p>`}
       ${pListings.map((l) => `<div class="be-card"><div class="be-row-between"><b>लिस्टिंग: ${esc(l.title)}</b><span class="be-chip be-chip--saffron">pending</span></div><div class="be-row" style="margin-top:8px"><button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-status-listing" data-id="${l.id}" data-status="approved">Approve</button><button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-status-listing" data-id="${l.id}" data-status="rejected">Reject</button></div></div>`).join("")}
     </div>
@@ -1104,7 +1233,7 @@ function modComments(db) {
   }
   return `
     <div class="be-stack">
-      <h2>कमेंट प्रबंधन (${all.length})</h2>
+      ${adminModuleHead(`कमेंट प्रबंधन (${all.length})`)}
       ${all.length ? all.map(({ p, c }) => `<div class="be-card be-row-between"><div><b>${esc(c.name)}</b> <small class="be-muted">(${esc(p.title)})</small><p>${c.removed ? "<i>(हटाया गया)</i>" : esc(c.text)}</p></div><div class="be-row">${!c.removed ? `<button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-cmt" data-pid="${p.id}" data-cid="${c.id}">${c.hidden ? "Unhide" : "Hide"}</button><button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-rm-cmt" data-pid="${p.id}" data-cid="${c.id}">हटाएँ</button>` : ""}</div></div>`).join("") : `<p class="be-hint">कोई कमेंट नहीं है।</p>`}
     </div>
   `;
@@ -1113,7 +1242,7 @@ function modComments(db) {
 function modNotify(db) {
   return `
     <div class="be-stack">
-      <h2>सूचनाएँ एवं लक्षित ब्रॉडकास्ट</h2>
+      ${adminModuleHead("सूचनाएँ एवं लक्षित ब्रॉडकास्ट", "notifications", "User सूचनाएँ देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-send-notif">
         <div class="be-grid-2">
           <div class="be-field"><label>शीर्षक *</label><input name="title" required placeholder="सूचना शीर्षक" /></div>
@@ -1129,7 +1258,7 @@ function modNotify(db) {
         <div class="be-field"><label>संदेश *</label><textarea name="body" required placeholder="घोषणा का विवरण..."></textarea></div>
         <button type="submit" class="be-btn be-btn--primary be-btn--sm" style="justify-self:start">ब्रॉडकास्ट भेजें</button>
       </form>
-      ${db.notifications.slice(0, 20).map((n) => `<div class="be-card"><b>${esc(n.title)}</b> <span class="be-chip">${esc(n.target)}</span><p class="be-hint">${esc(n.body)}</p></div>`).join("")}
+      ${db.notifications.slice(0, 20).map((n) => `<div class="be-card be-row-between"><div><b>${esc(n.title)}</b> <span class="be-chip">${esc(n.target)}</span><p class="be-hint">${esc(n.body)}</p></div><button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-notif" data-id="${esc(n.id)}">हटाएँ</button></div>`).join("")}
     </div>
   `;
 }
@@ -1137,7 +1266,7 @@ function modNotify(db) {
 function modProblems(db) {
   return `
     <div class="be-stack">
-      <h2>शिकायत / रिपोर्ट प्रबंधन (${db.reports.length})</h2>
+      ${adminModuleHead(`शिकायत / रिपोर्ट प्रबंधन (${db.reports.length})`)}
       ${db.reports
         .map(
           (r) => `<div class="be-card">
@@ -1164,7 +1293,7 @@ function modProblems(db) {
 function modActivity(db) {
   return `
     <div class="be-stack">
-      <h2>गतिविधि सारांश (Activity Reports)</h2>
+      ${adminModuleHead("गतिविधि सारांश (Activity Reports)")}
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>समय</th><th>उपयोगकर्ता</th><th>स्थिति</th><th>टिप्पणी</th></tr></thead><tbody>
         ${db.loginLog.slice(0, 30).map((l) => `<tr><td>${new Date(l.at).toLocaleString("en-IN")}</td><td>${esc(l.mobile)}</td><td><span class="be-chip ${l.ok ? "be-chip--green" : "be-chip--red"}">${l.ok ? "OK" : "FAIL"}</span></td><td>${esc(l.note)}</td></tr>`).join("")}
       </tbody></table></div>
@@ -1176,7 +1305,7 @@ function modHelp(db) {
   const s = db.settings;
   return `
     <div class="be-stack">
-      <h2>सहायता एवं WhatsApp नंबर सेटिंग्स</h2>
+      ${adminModuleHead("सहायता एवं WhatsApp नंबर सेटिंग्स", "help", "सहायता पेज देखें ↗")}
       <form class="be-card be-stack-sm" data-form="adm-help-cfg">
         <div class="be-field"><label>सपोर्ट WhatsApp नंबर (country code सहित)</label><input name="supportWhatsApp" value="${esc(s.supportWhatsApp)}" required /></div>
         <div class="be-field"><label>सपोर्ट ईमेल</label><input name="supportEmail" type="email" value="${esc(s.supportEmail)}" /></div>
@@ -1193,7 +1322,7 @@ function modRoles(db) {
   const keyMods = ["dashboard", "users", "membership", "org", "leaders", "officers", "banners", "posts", "listing", "categories", "content", "gallery", "homesections", "branding", "moderation", "comments", "notify", "problems", "settings", "security", "audit", "backup"];
   return `
     <div class="be-stack">
-      <h2>एडमिन रोल एवं परमिशन मैट्रिक्स (RBAC)</h2>
+      ${adminModuleHead("एडमिन रोल एवं परमिशन मैट्रिक्स (RBAC)")}
       <p class="be-hint">Super Admin के पास हमेशा सभी अधिकार रहते हैं। ${isSuper ? "आप अन्य रोल्स के अधिकार ON/OFF कर सकते हैं।" : "केवल Super Admin बदलाव कर सकते हैं।"}</p>
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>मॉड्यूल</th>${roles.map((r) => `<th>${esc(ADMIN_ROLES[r].label)}</th>`).join("")}</tr></thead><tbody>
         ${keyMods
@@ -1216,7 +1345,7 @@ function modSubAdmins(db) {
   const admins = db.users.filter((u) => u.adminRole);
   return `
     <div class="be-stack">
-      <h2>प्रशासक एवं उप-प्रशासक खाते (${admins.length})</h2>
+      ${adminModuleHead(`प्रशासक एवं उप-प्रशासक खाते (${admins.length})`)}
       <form class="be-card be-row" data-form="adm-assign-role" style="flex-wrap:wrap">
         <select name="userId" style="flex:1;min-height:40px;border-radius:10px;border:1px solid var(--be-border-strong);padding:0 10px">
           ${db.users.filter((u) => u.adminRole !== "super").map((u) => `<option value="${u.id}">${esc(u.name)} (${esc(u.mobile)})</option>`).join("")}
@@ -1241,7 +1370,7 @@ function modSecurity(db) {
   const cloud = isCloudMode();
   return `
     <div class="be-stack">
-      <h2>लॉगिन सुरक्षा एवं PIN / Email रीसेट क्यू</h2>
+      ${adminModuleHead("लॉगिन सुरक्षा एवं PIN / Email रीसेट क्यू")}
       <div class="be-alert be-alert--info">
         <b>सुरक्षा नियम:</b>
         <span>• Cloud Mode में Admin के लिए <code>emailVerified: true</code> अनिवार्य है।<br/>• प्रत्येक Admin कार्रवाई <b>Audit Log</b> में दर्ज होती है।${cloud ? "<br/>• SMS OTP / Blaze Cloud Functions = <b>PAID SERVICE REQUIRED – NOT ACTIVATED</b>." : ""}</span>
@@ -1295,7 +1424,7 @@ function modSettings(db) {
   ];
   return `
     <div class="be-stack">
-      <h2>ऐप सेटिंग्स (ON/OFF)</h2>
+      ${adminModuleHead("ऐप सेटिंग्स (ON/OFF)", "home", "User होम देखें ↗")}
       <div class="be-card">
         ${toggles
           .map(
@@ -1324,7 +1453,7 @@ function modSettings(db) {
 function modAudit(db) {
   return `
     <div class="be-stack">
-      <h2>एडमिन ऑडिट लॉग (${db.auditLogs.length})</h2>
+      ${adminModuleHead(`एडमिन ऑडिट लॉग (${db.auditLogs.length})`)}
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>समय</th><th>कर्ता</th><th>रोल</th><th>कार्य</th><th>लक्ष्य</th></tr></thead><tbody>
         ${db.auditLogs.slice(0, 80).map((a) => `<tr><td>${new Date(a.at).toLocaleString("en-IN")}</td><td><b>${esc(a.actorName)}</b></td><td>${esc(a.actorRole)}</td><td>${esc(a.action)}</td><td>${esc(a.target || "—")}</td></tr>`).join("")}
       </tbody></table></div>
@@ -1339,7 +1468,7 @@ function modBackup(db) {
   const usage = estimateStorageUsage();
   return `
     <div class="be-stack">
-      <h2>बैकअप, Restore एवं Local → Cloud माइग्रेशन (v${APP_CONFIG.VERSION})</h2>
+      ${adminModuleHead(`बैकअप, Restore एवं Local → Cloud माइग्रेशन (v${APP_CONFIG.VERSION})`)}
       <div class="be-card be-card--warm">
         <h3 class="be-card__title">1. डेटाबेस सारांश व डाउनलोड (Export)</h3>
         <p class="be-hint" style="margin-bottom:10px">

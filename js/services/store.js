@@ -487,12 +487,84 @@ export function isAdminHash(rawHash = "") {
   return path === "admin" || path.startsWith("admin/");
 }
 
-function clearHashToRoot() {
-  if (typeof window !== "undefined" && window.location?.hash) {
+export function sanitizeHistoryParams(params = {}) {
+  if (!params || typeof params !== "object") return {};
+  const allow = [
+    "postId", "code", "q", "state", "status", "role", "kind", "category",
+    "album", "level", "tab", "replyTo", "mobile", "userName",
+    "editBannerId", "editPostId", "editListingId", "editCatId",
+    "editAnnId", "editGalId", "editComId", "editDesigId",
+  ];
+  const out = {};
+  for (const k of allow) {
+    if (params[k] !== undefined && params[k] !== null && params[k] !== "") {
+      out[k] = String(params[k]);
+    }
+  }
+  return out;
+}
+
+export function buildHashForState(view, screen, adminMod, params = {}) {
+  if (view === "admin") {
+    return `#admin/${encodeURIComponent(adminMod || "dashboard")}`;
+  }
+  if (screen === "adminlogin") return "#admin";
+  if (screen === "verify") {
+    return params?.code ? `#verify?code=${encodeURIComponent(params.code)}` : "#verify";
+  }
+  if (screen === "post" && params?.postId) {
+    return `#post/${encodeURIComponent(params.postId)}`;
+  }
+  return `#${encodeURIComponent(screen || "splash")}`;
+}
+
+let _historyDepth = 0;
+export function getHistoryDepth() {
+  return _historyDepth;
+}
+export function resetHistoryDepth() {
+  _historyDepth = 0;
+}
+
+function syncBrowserHistory({ replace = false, push = true } = {}) {
+  if (typeof window === "undefined" || !window.history?.pushState) return;
+  const targetHash = buildHashForState(session.view, session.screen, session.adminMod, session.params);
+  const fullUrl = window.location.pathname + window.location.search + targetHash;
+  const stateObj = {
+    beRoute: true,
+    view: session.view,
+    screen: session.screen,
+    adminMod: session.adminMod,
+    params: sanitizeHistoryParams(session.params),
+  };
+  try {
+    if (replace) {
+      window.history.replaceState(stateObj, "", fullUrl);
+    } else if (push && window.location.hash !== targetHash) {
+      window.history.pushState(stateObj, "", fullUrl);
+      _historyDepth += 1;
+    } else if (push && !window.history.state?.beRoute) {
+      window.history.replaceState(stateObj, "", fullUrl);
+    }
+  } catch (_) {
     try {
-      window.history.pushState(null, "", window.location.pathname + window.location.search);
+      if (window.location.hash !== targetHash) window.location.hash = targetHash;
+    } catch (__) {}
+  }
+}
+
+export function clearHashToRoot(fallbackHash = "#home") {
+  if (typeof window !== "undefined") {
+    const target = fallbackHash || "#home";
+    try {
+      window.history.pushState(
+        { beRoute: true, view: "user", screen: target.replace(/^#/, "") || "home", adminMod: "dashboard", params: {} },
+        "",
+        window.location.pathname + window.location.search + target
+      );
+      _historyDepth += 1;
     } catch (_) {
-      try { window.location.hash = ""; } catch (__) {}
+      try { window.location.hash = target; } catch (__) {}
     }
   }
 }
@@ -507,20 +579,28 @@ export function resetDemoDatabase() {
   } catch (_) {}
   return initStore().then(() => {
     session = { userId: null, view: "user", screen: "login", adminMod: "dashboard", params: {} };
+    _historyDepth = 0;
+    syncBrowserHistory({ replace: true });
     emit();
   });
 }
 
-// Navigation helpers
-export function navigate(screen, params = {}, view = null) {
+// Navigation helpers (with real browser history pushState support)
+export function navigate(screen, params = {}, view = null, opts = {}) {
+  const pushHistory = opts.pushHistory !== false;
+  const replaceHistory = Boolean(opts.replaceHistory);
   if (view) session.view = view;
   session.screen = screen;
   session.params = params;
+  if (pushHistory || replaceHistory) {
+    syncBrowserHistory({ replace: replaceHistory, push: pushHistory });
+  }
   emit();
-  if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: "smooth" });
+  if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: opts.instant ? "auto" : "smooth" });
 }
 
-export function setView(view) {
+export function setView(view, opts = {}) {
+  const pushHistory = opts.pushHistory !== false;
   session.view = view;
   if (view === "admin" && !canAccessAdmin(currentUser())) {
     session.view = "user";
@@ -529,24 +609,31 @@ export function setView(view) {
   if (session.view === "user" && session.screen === "adminlogin") {
     session.screen = currentUser() ? "home" : "splash";
   }
-  if (session.view === "user" && typeof window !== "undefined" && isAdminHash(window.location?.hash)) {
-    clearHashToRoot();
+  if (pushHistory) {
+    syncBrowserHistory({ replace: Boolean(opts.replaceHistory), push: true });
   }
   emit();
 }
 
-export function setAdminMod(mod, params = {}) {
+export function setAdminMod(mod, params = {}, opts = {}) {
+  const pushHistory = opts.pushHistory !== false;
+  const replaceHistory = Boolean(opts.replaceHistory);
   const u = currentUser();
   if (!canAccessAdmin(u)) {
     session.view = "user";
     session.screen = "adminlogin";
+    if (pushHistory || replaceHistory) syncBrowserHistory({ replace: replaceHistory, push: pushHistory });
     emit();
     return;
   }
-  session.adminMod = mod;
+  session.adminMod = mod || "dashboard";
   session.view = "admin";
   session.params = params;
+  if (pushHistory || replaceHistory) {
+    syncBrowserHistory({ replace: replaceHistory, push: pushHistory });
+  }
   emit();
+  if (typeof window !== "undefined") window.scrollTo?.({ top: 0, behavior: opts.instant ? "auto" : "smooth" });
 }
 
 export function currentUser() {
@@ -747,6 +834,7 @@ export async function loginWithPin(mobile, pin) {
   session.userId = u.id;
   session.view = "user";
   session.screen = "home";
+  syncBrowserHistory({ push: true });
   emit();
   return u;
 }
@@ -831,6 +919,7 @@ export async function registerUser({ mobile, name, gotra, bloodGroup, location, 
   session.userId = id;
   session.view = "user";
   session.screen = "home";
+  syncBrowserHistory({ push: true });
   emit();
   return newUser;
 }
@@ -918,9 +1007,8 @@ export function logout({ stayOnAdmin = false } = {}) {
   session.view = "user";
   session.screen = onAdmin ? "adminlogin" : "login";
   session.params = {};
-  if (!onAdmin && typeof window !== "undefined" && isAdminHash(window.location?.hash)) {
-    clearHashToRoot();
-  }
+  _historyDepth = 0;
+  syncBrowserHistory({ replace: true });
   emit();
 }
 
@@ -1496,6 +1584,101 @@ export function adminUpdateUser(userId, patch) {
   }
   if (isCloudMode() && Object.keys(safe).length) runCloud(fbPatchDoc("users", userId, safe));
   addAudit("उपयोगकर्ता विवरण अपडेट किया गया", `${target.name} (${target.mobile})`);
+  emit();
+}
+
+export async function adminCreateMember({
+  name,
+  mobile,
+  pin,
+  confirmPin,
+  gotra = "",
+  bloodGroup = "",
+  bio = "",
+  role = "member",
+  approveMember = true,
+  location = {},
+}) {
+  const actor = currentUser();
+  if (!hasAdminMod(actor, "users")) throw new Error("आपको नया सदस्य जोड़ने की अनुमति नहीं है।");
+  if (isCloudMode()) {
+    throw new Error(
+      "Cloud Spark Free पर Admin दूसरे उपयोगकर्ता का Firebase Auth खाता सीधे नहीं बना सकता (इसके लिए Blaze Admin SDK — PAID SERVICE REQUIRED – NOT ACTIVATED चाहिए)। नया सदस्य स्वयं User Panel → पंजीकरण से जुड़ सकता है।"
+    );
+  }
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय मोबाइल नंबर दर्ज करें।");
+  const cleanName = String(name || "").trim();
+  if (cleanName.length < 2) throw new Error("कृपया पूरा नाम दर्ज करें।");
+  if (!location?.state || !location?.district) throw new Error("कृपया राज्य और जिला अवश्य चुनें।");
+  const pinErr = validatePin(pin, confirmPin, m);
+  if (pinErr) throw new Error(pinErr);
+
+  const mHash = await hashMobileIndex(m);
+  if (db.mobileIndex[mHash] || db.users.some((u) => cleanMobile(u.mobile) === m)) {
+    throw new Error("यह मोबाइल नंबर पहले से पंजीकृत है। डुप्लिकेट सदस्य नहीं जोड़ा जा सकता।");
+  }
+
+  const pHash = await hashPin(pin);
+  const id = uid("usr");
+  const safeRole = ["public", "member", "officer"].includes(role) ? role : "member";
+  const isApproved = Boolean(approveMember);
+  const memberNo = isApproved
+    ? `BE-IND-${String((db.nextMemberSeq = Math.max(db.nextMemberSeq || 1, db.users.length + 1)) && db.nextMemberSeq++).padStart(4, "0")}`
+    : "";
+
+  const newUser = {
+    id,
+    name: cleanName,
+    mobile: m,
+    mobileHash: mHash,
+    pinHash: pHash,
+    role: isApproved && safeRole === "public" ? "member" : safeRole,
+    adminRole: "",
+    status: "active",
+    isMember: isApproved,
+    memberNo,
+    memberStatus: isApproved ? "approved" : "none",
+    memberSince: isApproved ? new Date().toLocaleDateString("en-IN") : "",
+    gotra: String(gotra || "").trim(),
+    bloodGroup: String(bloodGroup || "").trim(),
+    bio: String(bio || "").trim(),
+    photo: "",
+    location: {
+      state: location.state,
+      district: location.district,
+      block: String(location.block || "").trim(),
+      localArea: String(location.localArea || "").trim(),
+    },
+    pinAttempts: 0,
+    lockedUntil: 0,
+    createdAt: Date.now(),
+  };
+
+  db.users.unshift(newUser);
+  db.mobileIndex[mHash] = id;
+  addAudit(
+    "ADMIN नया सदस्य जोड़ा (PBKDF2 PIN Hashed)",
+    `${newUser.name} (${newUser.mobile})${memberNo ? ` · ${memberNo}` : ""}`
+  );
+  addNotification(
+    "स्वागत है!",
+    isApproved
+      ? `${newUser.name} जी, प्रशासक द्वारा आपकी निःशुल्क सदस्यता सक्रिय की गई है। सदस्य संख्या: ${memberNo}`
+      : `${newUser.name} जी, ब्राह्मण एकता में आपका खाता तैयार कर दिया गया है।`,
+    `user:${id}`,
+    "welcome"
+  );
+  emit();
+  return newUser;
+}
+
+export function deleteNotification(id) {
+  const actor = currentUser();
+  if (!hasAdminMod(actor, "notify")) throw new Error("आपको सूचना हटाने की अनुमति नहीं है।");
+  db.notifications = (db.notifications || []).filter((n) => n.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("notifications", id));
+  addAudit("सूचना हटाई गई", id);
   emit();
 }
 
