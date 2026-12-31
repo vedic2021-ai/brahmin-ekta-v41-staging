@@ -439,10 +439,11 @@ export async function initStore() {
   if (!Array.isArray(db.announcements)) db.announcements = structuredClone(SEED_ANNOUNCEMENTS);
   if (!Array.isArray(db.gallery)) db.gallery = structuredClone(SEED_GALLERY);
   let didUiMigrate = false;
-  if (db.uiVersion !== "4.1.3") {
+  if (db.uiRev !== "ux-r2") {
     db.homeSections = structuredClone(SEED_HOME_SECTIONS);
     db.menuItems = structuredClone(SEED_MENU_ITEMS);
-    db.uiVersion = "4.1.3";
+    db.uiVersion = "4.1.2";
+    db.uiRev = "ux-r2";
     didUiMigrate = true;
   }
   if (!Array.isArray(db.homeSections)) db.homeSections = structuredClone(SEED_HOME_SECTIONS);

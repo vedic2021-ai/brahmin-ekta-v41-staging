@@ -681,7 +681,7 @@ export function modContact(db) {
 // ============================================================================
 export function modMoreModules() {
   const u = currentUser();
-  const primary = new Set(["dashboard", "design", "mainoffice", "listing", "users", "officers", "polls", "contact"]);
+  const primary = new Set(["dashboard", "design", "mainoffice", "listing", "users", "officers", "polls", "gallery", "contact"]);
   const others = ADMIN_MODULES_META.filter((m) => !primary.has(m.id) && hasAdminMod(u, m.id));
   return `
     <div class="be-stack">

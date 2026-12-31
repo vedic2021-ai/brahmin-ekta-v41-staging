@@ -338,7 +338,7 @@ function renderScreen(screen, params) {
     case "upin": return renderUpdatePin();
     case "adminlogin": return renderAdminLogin();
     case "home": return renderHome({ slideIdx: ui.slideIdx, playingVideoId: ui.playingVideoId });
-    case "listings": return renderListings(params);
+    case "listings": return renderListings(params, ui.playingVideoId);
     case "gallery": return renderGallery(params);
     case "members": return renderMembersDirectory(params);
     case "notifications": return renderNotifications();
@@ -549,6 +549,7 @@ document.addEventListener("click", async (e) => {
         if (btn.dataset.mobile) p.mobile = btn.dataset.mobile;
         if (btn.dataset.code) p.code = btn.dataset.code;
         if (btn.dataset.listingType) p.type = btn.dataset.listingType;
+        if (btn.dataset.kind) p.kind = btn.dataset.kind;
         if (btn.dataset.keepDraft) p.draft = ui.leaderDraft;
         ui.playingVideoId = "";
         if (scr === "adminlogin") {

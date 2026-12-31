@@ -203,11 +203,11 @@ export const SEED_GALLERY = [
 
 export const SEED_HOME_SECTIONS = [
   { id: "carousel", label: "मुख्य बैनर स्लाइडर", title: "मुख्य बैनर", enabled: true, order: 1 },
-  { id: "quickGrid", label: "4 मुख्य बॉक्स (ID Card, Listing, Member List, Gallery)", title: "मुख्य सेवाएँ", enabled: true, order: 2 },
-  { id: "mainOfficeSection", label: "Admin मुख्य कार्यालय लिस्टिंग (Main Office)", title: "मुख्य कार्यालय सूचना", enabled: true, order: 3 },
-  { id: "pollsSection", label: "सक्रिय चुनाव / मतदान (Election / Poll)", title: "सक्रिय मतदान / पोल", enabled: true, order: 4 },
-  { id: "feedSection", label: "प्रकाशित लिस्टिंग्स (पदाधिकारी व स्वीकृत User लिस्टिंग)", title: "ताज़ा लिस्टिंग्स", enabled: true, order: 5 },
-  { id: "gallerySection", label: "फ़ोटो गैलरी", title: "गैलरी झलक", enabled: true, order: 6 },
+  { id: "mainOfficeSection", label: "Admin मुख्य कार्यालय लिस्टिंग (Main Office)", title: "मुख्य कार्यालय सूचना", enabled: true, order: 2 },
+  { id: "pollsSection", label: "सक्रिय चुनाव / मतदान (Election / Poll)", title: "सक्रिय मतदान / पोल", enabled: true, order: 3 },
+  { id: "feedSection", label: "प्रकाशित लिस्टिंग्स (पदाधिकारी व स्वीकृत User लिस्टिंग)", title: "ताज़ा लिस्टिंग्स", enabled: true, order: 4 },
+  { id: "quickGrid", label: "4 मुख्य बॉक्स (ID Card, Listing, Member List, Gallery)", title: "मुख्य सेवाएँ", enabled: false, order: 5 },
+  { id: "gallerySection", label: "फ़ोटो गैलरी", title: "गैलरी झलक", enabled: false, order: 6 },
   { id: "notices", label: "आधिकारिक घोषणाएँ / नोटिस", title: "ताज़ा घोषणाएँ", enabled: false, order: 7 },
   { id: "membershipBanner", label: "निःशुल्क सदस्यता CTA बैनर", title: "सदस्यता जुड़ें", enabled: false, order: 8 },
   { id: "listingsSection", label: "अतिरिक्त सेवा निर्देशिका ग्रिड", title: "प्रमुख सेवाएँ एवं लिस्टिंग्स", enabled: false, order: 9 },

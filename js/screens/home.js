@@ -26,6 +26,21 @@ import {
   approvedLeaderApp,
 } from "../services/store.js";
 
+function isOfficialOrOfficerListing(l, db) {
+  if (!l) return false;
+  if (l.sourceType !== "user") return true;
+  return Boolean(l.authorId && (db.leaderApps || []).some((a) => a.status === "approved" && a.userId === l.authorId));
+}
+
+function sortTieredListings(list, db) {
+  return [...list].sort((a, b) => {
+    const ta = isOfficialOrOfficerListing(a, db) ? 0 : 1;
+    const tb = isOfficialOrOfficerListing(b, db) ? 0 : 1;
+    if (ta !== tb) return ta - tb;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+}
+
 export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
   const db = getDb();
   const u = currentUser();
@@ -34,9 +49,10 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
 
   const memberCount = db.users.filter((x) => x.isMember && x.memberStatus === "approved").length;
   const officerCount = db.leaderApps.filter((a) => a.status === "approved").length;
-  const publishedListings = (db.listings || [])
-    .filter((l) => l.published && l.status === "approved" && l.active !== false)
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const publishedListings = sortTieredListings(
+    (db.listings || []).filter((l) => l.published && l.status === "approved" && l.active !== false),
+    db
+  );
   const stateCount = new Set(db.users.map((x) => x.location?.state).filter(Boolean)).size;
 
   const sideBanners = (db.banners || [])
@@ -228,38 +244,55 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
   `;
 }
 
-export function renderListings(params = {}) {
+export function renderListings(params = {}, playingVideoId = "") {
   const db = getDb();
   const q = String(params.q || "").toLowerCase();
   const cat = String(params.category || "");
+  const srcFilter = String(params.kind || "all"); // all | org | user | video
   const cats = (db.categories || []).filter((c) => c.active && (c.scope === "listing" || c.scope === "both"));
-  const items = (db.listings || [])
+  const mo = db.mainOffice;
+  const showMo =
+    mo &&
+    mo.active !== false &&
+    mo.published !== false &&
+    (mo.title || mo.body) &&
+    (srcFilter === "all" || srcFilter === "org") &&
+    !q &&
+    !cat;
+
+  const filtered = (db.listings || [])
     .filter((l) => l.published && l.status === "approved" && l.active !== false)
-    .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.authorDisplayName || ""}`.toLowerCase().includes(q)))
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    .filter((l) => {
+      if (srcFilter === "org") return isOfficialOrOfficerListing(l, db);
+      if (srcFilter === "user") return !isOfficialOrOfficerListing(l, db);
+      if (srcFilter === "video") return Boolean(l.videoUrl);
+      return true;
+    })
+    .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.authorDisplayName || ""}`.toLowerCase().includes(q)));
+
+  const items = sortTieredListings(filtered, db);
 
   return `
     <div class="be-stack" data-screen="listings">
       ${backBar("home", "होम पर वापस")}
       <div class="be-row-between">
-        <h2>${icon("file", 22)} प्रकाशित लिस्टिंग्स (${items.length})</h2>
-        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई लिस्टिंग भेजें</button>
+        <h2>${icon("file", 19)} प्रकाशित लिस्टिंग्स (${items.length + (showMo ? 1 : 0)})</h2>
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई लिस्टिंग</button>
       </div>
-      <form class="be-card be-grid-3" data-form="filter-listings">
-        <div class="be-field"><label>खोजें</label><input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक, नाम या विवरण..." /></div>
-        <div class="be-field"><label>श्रेणी (Category)</label>
-          <select name="category">
-            <option value="">सभी श्रेणियाँ</option>
-            ${cats.map((c) => `<option value="${esc(c.name)}" ${cat === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
-          </select>
-        </div>
-        <div class="be-row" style="align-self:end">
-          <button type="submit" class="be-btn be-btn--primary be-btn--sm">${icon("search", 14)} खोजें</button>
-          <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="listings">रीसेट</button>
-        </div>
+      <div class="be-tabs" role="tablist" aria-label="लिस्टिंग फ़िल्टर">
+        <button type="button" class="be-tab ${srcFilter === "all" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="all">सभी</button>
+        <button type="button" class="be-tab ${srcFilter === "org" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="org">संगठन / पदाधिकारी</button>
+        <button type="button" class="be-tab ${srcFilter === "user" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="user">सदस्य</button>
+        <button type="button" class="be-tab ${srcFilter === "video" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="video">वीडियो</button>
+      </div>
+      <form class="be-card be-lst-search" data-form="filter-listings">
+        <input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक, नाम या विवरण खोजें..." />
+        ${cats.length ? `<select name="category"><option value="">सभी श्रेणी</option>${cats.map((c) => `<option value="${esc(c.name)}" ${cat === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : ""}
+        <button type="submit" class="be-btn be-btn--primary be-btn--sm">${icon("search", 14)} खोजें</button>
       </form>
-      <div class="be-lst-grid">
-        ${items.length ? items.map((l) => listingCardHtml(l)).join("") : `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग उपलब्ध नहीं है।</p></div>`}
+      <div class="be-stack-sm">
+        ${showMo ? listingFeedCardHtml(mo, playingVideoId, { isMainOffice: true }) : ""}
+        ${items.length ? items.map((l) => listingFeedCardHtml(l, playingVideoId)).join("") : (!showMo ? `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग उपलब्ध नहीं है।</p></div>` : "")}
       </div>
     </div>
   `;
