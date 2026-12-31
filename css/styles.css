@@ -2372,3 +2372,482 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
   border: 2.5px solid var(--be-gold);
   display: block;
 }
+
+/* ==== v4.1.2 LISTING & VIDEO FIXES + LIST YOUR LISTING MARQUEE ==== */
+.be-yt-thumb {
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.be-video-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 5, 7, 0.78);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+.be-fb-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+  color: #fff;
+  background: radial-gradient(circle at 25% 20%, #2563EB, #1E3A8A 60%, #172554);
+}
+.be-fb-thumb b { font-size: 14px; line-height: 1.3; }
+.be-fb-thumb small { font-size: 11px; opacity: 0.9; max-width: 280px; }
+.be-fb-play {
+  width: 56px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #1D4ED8;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 900;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+}
+.be-video-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.be-video-preview {
+  border-radius: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--be-border-strong);
+  background: #FFFDF7;
+  font-size: 12px;
+}
+.be-video-preview.is-ok {
+  border-color: rgba(20, 122, 70, 0.45);
+  background: #F0FDF4;
+}
+.be-video-preview.is-fb {
+  border-color: rgba(29, 78, 216, 0.35);
+  background: #EFF6FF;
+}
+.be-video-preview.is-invalid {
+  border-color: rgba(185, 28, 28, 0.45);
+  background: #FEF2F2;
+  color: #7F1D1D;
+}
+.be-video-preview__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.be-video-preview__row img {
+  width: 96px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+.be-video-preview__yt-box {
+  width: 96px;
+  height: 60px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #2A080C;
+}
+.be-video-preview__yt-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.be-video-preview__yt-fallback {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #DC2626, #7F1D1D);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 900;
+  place-items: center;
+}
+.be-video-preview__fb-ic {
+  width: 56px;
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563EB, #1E3A8A);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+/* Prominent LIST YOUR LISTING scrolling strip (smooth, non-flashing, mobile-safe) */
+.be-list-cta-strip {
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1.5px solid #D4AF37;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #6B141E 0%, #9A3412 50%, #6B141E 100%);
+  color: #FFF8EB;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(107, 20, 30, 0.2);
+  text-align: left;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.be-list-cta-strip:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(107, 20, 30, 0.28);
+}
+.be-list-cta-strip:hover .be-list-cta-strip__track {
+  animation-play-state: paused;
+}
+.be-list-cta-strip__badge {
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #F59E0B, #FBBF24);
+  color: #4A0B13;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+.be-list-cta-strip__viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+}
+.be-list-cta-strip__track {
+  display: inline-flex;
+  align-items: center;
+  gap: 28px;
+  padding-left: 8px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  animation: be-list-cta-scroll 22s linear infinite;
+}
+.be-list-cta-strip__track b {
+  color: #FDE68A;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+}
+.be-list-cta-strip__go {
+  flex-shrink: 0;
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 800;
+  color: #FDE68A;
+  padding: 0 2px;
+}
+@keyframes be-list-cta-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .be-list-cta-strip__track { animation: none; }
+}
+@media (max-width: 420px) {
+  .be-list-cta-strip { padding: 8px 8px; gap: 6px; }
+  .be-list-cta-strip__badge { font-size: 10px; padding: 3px 7px; }
+  .be-list-cta-strip__track { font-size: 12px; gap: 22px; }
+  .be-video-preview__yt-box { width: 76px; height: 50px; }
+}
+
+/* ==== v4.1.2 MOBILE PREMIUM UI: BOTTOM NAV 4 COLORS + BIG-PHOTO POLL + LIVE LISTING ==== */
+
+/* 1. Bottom Navigation — 4 Distinct Harmonious Brand Colors */
+.be-bnav button {
+  padding: 5px 4px;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.15px;
+  border-radius: 10px;
+  margin: 4px 3px;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.be-bnav button:active { transform: scale(0.96); }
+.be-bnav button svg { width: 21px; height: 21px; }
+.be-bnav button[aria-current="page"]::before {
+  top: -4px;
+  left: 20%;
+  right: 20%;
+  height: 3.5px;
+  border-radius: 0 0 6px 6px;
+}
+
+/* HOME — Royal Maroon */
+.be-bnav button[data-tab="home"] { color: #7C2D36; }
+.be-bnav button[data-tab="home"][aria-current="page"] {
+  color: #6B141E;
+  background: #FDF2F4;
+  box-shadow: inset 0 0 0 1px rgba(107, 20, 30, 0.22);
+}
+.be-bnav button[data-tab="home"][aria-current="page"]::before {
+  background: linear-gradient(90deg, #6B141E, #9F1239);
+}
+
+/* पदाधिकारी — Royal Gold / Amber */
+.be-bnav button[data-tab="leaders"] { color: #92600A; }
+.be-bnav button[data-tab="leaders"][aria-current="page"] {
+  color: #784905;
+  background: #FFFBEB;
+  box-shadow: inset 0 0 0 1px rgba(212, 175, 55, 0.55);
+}
+.be-bnav button[data-tab="leaders"][aria-current="page"]::before {
+  background: linear-gradient(90deg, #B45309, #D4AF37);
+}
+
+/* LISTING — Royal Saffron */
+.be-bnav button[data-tab="listings"] { color: #B44907; }
+.be-bnav button[data-tab="listings"][aria-current="page"] {
+  color: #9A3412;
+  background: #FFF4EB;
+  box-shadow: inset 0 0 0 1px rgba(232, 106, 23, 0.35);
+}
+.be-bnav button[data-tab="listings"][aria-current="page"]::before {
+  background: linear-gradient(90deg, #E86A17, #F59E0B);
+}
+
+/* ID CARD — Heritage Emerald */
+.be-bnav button[data-tab="idcard"] { color: #166534; }
+.be-bnav button[data-tab="idcard"][aria-current="page"] {
+  color: #14532D;
+  background: #ECFDF5;
+  box-shadow: inset 0 0 0 1px rgba(20, 122, 70, 0.35);
+}
+.be-bnav button[data-tab="idcard"][aria-current="page"]::before {
+  background: linear-gradient(90deg, #147A46, #10B981);
+}
+
+/* 2. Election Poll — Big Uniform Candidate Photos & Horizontal Card Layout */
+.be-poll-card__title {
+  color: #4A0B13;
+  font-size: 16px;
+  line-height: 1.3;
+  margin: 0 0 2px;
+}
+.be-poll-card__q {
+  font-size: 13px;
+  margin: 6px 0 10px;
+  font-weight: 700;
+  color: #3D1A1E;
+}
+.be-poll-opts {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.be-poll-opts--scroll {
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.be-poll-opt {
+  position: relative;
+  overflow: hidden;
+  border: 1.5px solid rgba(107, 20, 30, 0.14);
+  border-radius: 14px;
+  background: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(74, 11, 19, 0.05);
+}
+.be-poll-opt.is-voted {
+  border-color: #147A46;
+  box-shadow: 0 0 0 1.5px rgba(20, 122, 70, 0.22);
+}
+.be-poll-opt__inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.be-poll-opt__photo-wrap {
+  flex-shrink: 0;
+  width: 68px;
+  height: 68px;
+}
+.be-poll-opt__img {
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  object-fit: cover;
+  object-position: top center;
+  border: 2px solid #D4AF37;
+  display: block;
+  background: #FFF8EB;
+}
+.be-poll-opt__avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  border: 2px solid #D4AF37;
+  background: linear-gradient(135deg, #6B141E, #9A3412);
+  color: #FFF8EB;
+  font-size: 24px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+.be-poll-opt__info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.be-poll-opt__name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #4A0B13;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+.be-poll-check { color: #147A46; font-weight: 900; }
+.be-poll-opt__meta {
+  font-size: 12px;
+  color: #5C4749;
+}
+.be-poll-opt__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.be-poll-opt__vote {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  border-radius: 10px;
+}
+.be-poll-done-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ECFDF5;
+  border: 1px solid rgba(20, 122, 70, 0.3);
+  color: #14532D;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 3. LIVE LISTING Badges & 9:16 Vertical Video Player */
+.be-live-card {
+  border-color: rgba(220, 38, 38, 0.38) !important;
+  box-shadow: 0 4px 16px rgba(185, 28, 28, 0.1) !important;
+}
+.be-video-wrap.is-live-now {
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.65);
+}
+.be-video-wrap.is-v-9x16 {
+  padding-top: 0;
+  aspect-ratio: 9 / 16;
+  max-width: 286px;
+  margin: 0 auto;
+}
+.be-live-pill {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #DC2626;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.be-rec-pill {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #FDE68A;
+  font-size: 10px;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.be-fmt-pill {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.68);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+}
+.be-live-inline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.be-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+  animation: be-live-pulse 1.6s ease-in-out infinite;
+}
+.be-live-pill .be-live-dot { background: #fff; }
+@keyframes be-live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+@media (max-width: 420px) {
+  .be-bnav button { font-size: 10px; margin: 3px 2px; padding: 4px 2px; }
+  .be-poll-opt__inner { padding: 9px 10px; gap: 10px; }
+  .be-poll-opt__photo-wrap,
+  .be-poll-opt__img,
+  .be-poll-opt__avatar { width: 64px; height: 64px; }
+  .be-poll-opt__name { font-size: 14px; }
+  .be-video-wrap.is-v-9x16 { max-width: 260px; }
+}

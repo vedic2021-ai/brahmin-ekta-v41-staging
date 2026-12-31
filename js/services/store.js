@@ -25,6 +25,7 @@ import {
   MAX_PIN_ATTEMPTS,
   LOCKOUT_MS,
 } from "../utils/crypto.js";
+import { inspectVideoUrl } from "../utils/media.js";
 import {
   ADMIN_ROLES,
   SEED_DESIGNATIONS,
@@ -439,7 +440,7 @@ export async function initStore() {
   if (!Array.isArray(db.announcements)) db.announcements = structuredClone(SEED_ANNOUNCEMENTS);
   if (!Array.isArray(db.gallery)) db.gallery = structuredClone(SEED_GALLERY);
   let didUiMigrate = false;
-  if (db.uiRev !== "ux-r2") {
+  if (db.uiRev !== "ux-r2" && db.uiRev !== "ux-r3") {
     db.homeSections = structuredClone(SEED_HOME_SECTIONS);
     db.menuItems = structuredClone(SEED_MENU_ITEMS);
     db.uiVersion = "4.1.2";
@@ -449,6 +450,27 @@ export async function initStore() {
   if (!Array.isArray(db.homeSections)) db.homeSections = structuredClone(SEED_HOME_SECTIONS);
   for (const sec of SEED_HOME_SECTIONS) {
     if (!db.homeSections.some((s) => s.id === sec.id)) db.homeSections.push(structuredClone(sec));
+  }
+  if (db.uiRev !== "ux-r3") {
+    if (!db.settings) db.settings = structuredClone(SEED_SETTINGS);
+    db.settings.galleryEnabled = false;
+    const gSec = db.homeSections.find((s) => s.id === "gallerySection");
+    if (gSec) gSec.enabled = false;
+    const cta = db.homeSections.find((s) => s.id === "listCtaStrip");
+    if (cta) {
+      cta.enabled = true;
+      cta.order = 2;
+      for (const s of db.homeSections) {
+        if (s.id === "carousel") s.order = 1;
+        else if (s.id !== "listCtaStrip" && (s.order ?? 99) >= 2 && s.order < 20) s.order = (s.order || 2) + 1;
+      }
+    }
+    if (Array.isArray(db.menuItems)) {
+      const mGal = db.menuItems.find((m) => m.screen === "gallery" || m.id === "m_gal");
+      if (mGal) mGal.enabled = false;
+    }
+    db.uiRev = "ux-r3";
+    didUiMigrate = true;
   }
   if (!Array.isArray(db.menuItems)) db.menuItems = structuredClone(SEED_MENU_ITEMS);
   if (!db.mainOffice || typeof db.mainOffice !== "object") db.mainOffice = structuredClone(SEED_MAIN_OFFICE);
@@ -1715,6 +1737,7 @@ export function deleteNotification(id) {
 function syncPhotoListingToGallery(item) {
   if (!item) return;
   if (!Array.isArray(db.gallery)) db.gallery = [];
+  if (!db.settings?.galleryEnabled) return;
   const existingIdx = db.gallery.findIndex((g) => g.linkedListingId === item.id);
   const shouldShowInGallery =
     item.listingType === "photo" &&
@@ -1742,6 +1765,25 @@ function syncPhotoListingToGallery(item) {
   }
 }
 
+export function setGalleryEnabled(enabled) {
+  const actor = currentUser();
+  if (!hasAdminMod(actor, "gallery") && !canAccessAdmin(actor)) {
+    throw new Error("आपको गैलरी सेटिंग बदलने की अनुमति नहीं है।");
+  }
+  const next = Boolean(enabled);
+  db.settings.galleryEnabled = next;
+  const gSec = (db.homeSections || []).find((s) => s.id === "gallerySection");
+  if (gSec && !next) gSec.enabled = false;
+  if (Array.isArray(db.menuItems)) {
+    const mGal = db.menuItems.find((m) => m.screen === "gallery" || m.id === "m_gal");
+    if (mGal) mGal.enabled = next;
+  }
+  if (isCloudMode()) runCloud(fbPatchDoc("settings", "global", { galleryEnabled: next }));
+  addAudit("गैलरी मॉड्यूल स्थिति बदली", next ? "ON (User Panel में सक्रिय)" : "OFF (User Panel में छिपा, डेटा सुरक्षित)");
+  emit();
+  return next;
+}
+
 export function addListing(data) {
   const actor = currentUser();
   const isAdminActor = canAccessAdmin(actor);
@@ -1749,9 +1791,12 @@ export function addListing(data) {
     ? data.sourceType
     : (isAdminActor ? "org" : "user");
   const isDemo = false;
-  const listingType = ["text", "video", "photo"].includes(data.listingType)
+  const listingType = ["text", "video", "photo", "live"].includes(data.listingType)
     ? data.listingType
     : (data.videoUrl ? "video" : data.image ? "photo" : "text");
+  const videoMode = listingType === "live"
+    ? (data.videoMode === "recorded" ? "recorded" : "live")
+    : "";
   const aspectRatio = ["1:1", "16:9", "9:16"].includes(data.aspectRatio) ? data.aspectRatio : "16:9";
 
   // Linked member for "behalf" mode only
@@ -1777,13 +1822,14 @@ export function addListing(data) {
   const item = {
     id: uid("lst"),
     title: String(data.title || "").trim(),
-    category: String(data.category || (sourceType === "org" ? "संगठन प्रकाशन" : "सामान्य")).trim(),
+    category: String(data.category || (listingType === "live" ? "लाइव वीडियो" : sourceType === "org" ? "संगठन प्रकाशन" : "सामान्य")).trim(),
     subcategory: String(data.subcategory || "").trim(),
     description: String(data.description || "").trim(),
     contact: String(data.contact || "").trim(),
     location: String(data.location || (targetUser ? formatLocation(targetUser.location) : "")).trim(),
     priceOrTag: String(data.priceOrTag || "").trim(),
     listingType,
+    videoMode,
     aspectRatio,
     image: listingType === "photo" || data.keepImage ? (data.image || "") : (data.image || ""),
     videoUrl: String(data.videoUrl || "").trim(),
@@ -1827,10 +1873,20 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
   const safeType = listingType === "video" ? "video" : "text";
   const cleanTitle = String(title || "").trim();
   const cleanDesc = String(description || "").trim();
-  if (!cleanTitle) throw new Error("कृपया शीर्षक (Heading) अवश्य लिखें।");
+  if (cleanTitle.length < 3) throw new Error("कृपया कम से कम 3 अक्षरों का स्पष्ट शीर्षक (Heading) लिखें।");
+  if (/^https?:\/\//i.test(cleanTitle) && cleanTitle.split(/\s+/).length === 1) {
+    throw new Error("कृपया शीर्षक में केवल लिंक न डालें — स्पष्ट शीर्षक लिखें।");
+  }
   if (!cleanDesc && safeType === "text") throw new Error("कृपया अपना संदेश / टेक्स्ट लिखें।");
-  if (safeType === "video" && !String(videoUrl || "").trim()) {
-    throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+  let finalVideoUrl = "";
+  let finalVideoType = "";
+  if (safeType === "video") {
+    const vInfo = inspectVideoUrl(videoUrl);
+    if (!vInfo.valid) {
+      throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें (उदा. https://youtu.be/... या https://www.facebook.com/watch/?v=...)।");
+    }
+    finalVideoUrl = vInfo.normalizedUrl;
+    finalVideoType = vInfo.provider || String(videoType || "");
   }
   const la = approvedLeaderApp(u);
   const item = {
@@ -1845,8 +1901,8 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
     listingType: safeType,
     aspectRatio: "16:9",
     image: "",
-    videoUrl: safeType === "video" ? String(videoUrl).trim() : "",
-    videoType: safeType === "video" ? String(videoType || "") : "",
+    videoUrl: finalVideoUrl,
+    videoType: finalVideoType,
     docUrl: "",
     docLabel: "",
     sourceType: "user",

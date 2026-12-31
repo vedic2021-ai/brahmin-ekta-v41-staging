@@ -38,7 +38,7 @@ const PRIMARY_ADMIN_MODS = [
   ["users", "👥", "Members Management", "सदस्य सूची, खोज, जोड़ें व पद", "#147A46"],
   ["officers", "🏅", "पदाधिकारी Management", "नियुक्ति, फ़ोटो व क्रम ▲/▼", "#A16207"],
   ["polls", "🗳️", "Election / Poll Management", "असीमित उम्मीदवार, समय व परिणाम", "#5B21B6"],
-  ["gallery", "🖼️", "Gallery / Media", "फ़ोटो अपलोड, एल्बम व प्रबंधन", "#0F766E"],
+  ["gallery", "🖼️", "Gallery / Media", "ON/OFF नियंत्रण (डेटा सुरक्षित)", "#0F766E"],
   ["contact", "📍", "Address & Contact Settings", "पता व फ़ोन (केवल Profile पर)", "#0B69A3"],
 ];
 
@@ -1023,10 +1023,22 @@ function modContent(db, params = {}) {
 
 function modGallery(db, params = {}) {
   const editId = params.editGalId || "";
+  const isOn = Boolean(db.settings?.galleryEnabled);
   const sorted = [...(db.gallery || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   return `
     <div class="be-stack">
-      ${adminModuleHead(`गैलरी एवं मीडिया प्रबंधन (${sorted.length})`, "gallery", "User गैलरी देखें ↗")}
+      ${adminModuleHead(`गैलरी एवं मीडिया प्रबंधन (${sorted.length})`, isOn ? "gallery" : "", isOn ? "User गैलरी देखें ↗" : "")}
+      <div class="be-card" style="border-left:4px solid ${isOn ? "#147A46" : "#9A3412"};background:${isOn ? "#F0FDF4" : "#FFFBEB"}">
+        <div class="be-row-between" style="gap:10px;flex-wrap:wrap">
+          <div>
+            <b style="color:#4A0B13">🖼️ Gallery Module स्थिति: ${isOn ? "चालू (ON — User Panel में सक्रिय)" : "बंद (OFF — User Panel से छिपा है)"}</b>
+            <p class="be-hint" style="margin:4px 0 0">Gallery का कोई भी मौजूदा डेटा या कोड Delete नहीं होता। आवश्यकता पड़ने पर आप इसे कभी भी वापस ON कर सकते हैं।</p>
+          </div>
+          <button type="button" class="be-btn ${isOn ? "be-btn--danger" : "be-btn--green"} be-btn--sm" data-act="adm-toggle-gallery-module">
+            ${isOn ? "OFF करें (User से छिपाएँ)" : "ON करें (User में दिखाएँ)"}
+          </button>
+        </div>
+      </div>
       <form class="be-card be-stack-sm" data-form="adm-add-gal">
         <div class="be-grid-2">
           <div class="be-field"><label>शीर्षक *</label><input name="title" required /></div>

@@ -5,7 +5,7 @@
    ============================================================================ */
 
 import { esc, uid, cleanMobile } from "./utils/crypto.js";
-import { uploadImageWithGuard, parseYouTubeId, parseFacebookVideoUrl, formatBytes } from "./utils/media.js";
+import { uploadImageWithGuard, parseYouTubeId, parseFacebookVideoUrl, inspectVideoUrl, formatBytes } from "./utils/media.js";
 import {
   renderIdCardCanvas,
   renderAppointmentLetterCanvas,
@@ -102,6 +102,7 @@ import {
   addGalleryItem,
   updateGalleryItem,
   deleteGalleryItem,
+  setGalleryEnabled,
   addCommittee,
   updateCommittee,
   deleteCommittee,
@@ -130,6 +131,7 @@ import {
   galleryModalHtml,
   adminUserViewModalHtml,
   adminUserEditModalHtml,
+  videoPreviewMarkup,
 } from "./components/ui.js";
 import { renderSplash, renderLogin, renderPin, renderNewPin, renderRegister, renderUpdatePin, renderAdminLogin } from "./screens/auth.js";
 import { renderHome, renderListings, renderGallery, renderMembersDirectory, renderNotifications, renderPostDetail, renderCreatePost, renderMyList } from "./screens/home.js";
@@ -145,6 +147,7 @@ let ui = {
   playingVideoId: "",
   adminDrawerOpen: false,
   leaderDraft: null,
+  createDraft: { title: "", description: "", videoUrl: "" },
   modal: null, // { type: 'install'|'banner'|'share'|'listing'|'gallery'|'adm-user-view'|'adm-user-edit', data? }
   modalHistoryActive: false,
   navHistory: [],
@@ -344,7 +347,7 @@ function renderScreen(screen, params) {
     case "members": return renderMembersDirectory(params);
     case "notifications": return renderNotifications();
     case "post": return renderPostDetail(params, ui.playingVideoId);
-    case "create": return renderCreatePost();
+    case "create": return renderCreatePost(params, ui.createDraft);
     case "mylist": return renderMyList();
     case "profile": return renderProfile();
     case "account": return renderAccount();
@@ -542,6 +545,19 @@ document.addEventListener("click", async (e) => {
       case "nav": {
         const curS = getSession();
         const scr = btn.dataset.screen;
+        if (curS.screen === "create" && scr === "create") {
+          const tEl = document.getElementById("ul-title");
+          const dEl = document.getElementById("ul-desc");
+          const vEl = document.getElementById("ul-video");
+          ui.createDraft = {
+            title: tEl ? tEl.value : (ui.createDraft?.title || ""),
+            description: dEl ? dEl.value : (ui.createDraft?.description || ""),
+            videoUrl: vEl ? vEl.value : (ui.createDraft?.videoUrl || ""),
+          };
+        } else if (curS.screen !== "create" && scr === "create") {
+          // Keep fresh draft on direct open unless user just switched tabs
+          ui.createDraft = { title: "", description: "", videoUrl: "" };
+        }
         if (curS.view === "user" && curS.screen && curS.screen !== scr && !["adminlogin"].includes(scr)) {
           ui.navHistory.push({ screen: curS.screen, params: curS.params || {} });
           if (ui.navHistory.length > 30) ui.navHistory.shift();
@@ -664,6 +680,10 @@ document.addEventListener("click", async (e) => {
         break;
       case "play-video":
         ui.playingVideoId = btn.dataset.id;
+        renderApp();
+        break;
+      case "stop-video":
+        ui.playingVideoId = "";
         renderApp();
         break;
       case "like-post":
@@ -942,6 +962,15 @@ document.addEventListener("click", async (e) => {
         toast("लिस्टिंग प्रकाशन स्थिति अपडेट हुई!");
         break;
       }
+      case "adm-toggle-live-mode": {
+        const l = (db.listings || []).find((x) => x.id === btn.dataset.id);
+        if (l && l.listingType === "live") {
+          const nextMode = l.videoMode === "recorded" ? "live" : "recorded";
+          updateListing(l.id, { videoMode: nextMode });
+          toast(nextMode === "live" ? "🔴 वीडियो अब LIVE मोड में है!" : "🎬 वीडियो अब RECORDED मोड में है (रिकॉर्डिंग सुरक्षित)!");
+        }
+        break;
+      }
       case "adm-status-listing":
         updateListing(btn.dataset.id, { status: btn.dataset.status });
         toast(`लिस्टिंग → ${btn.dataset.status}`);
@@ -980,6 +1009,11 @@ document.addEventListener("click", async (e) => {
       case "adm-toggle-gal": {
         const g = (db.gallery || []).find((x) => x.id === btn.dataset.id);
         if (g) updateGalleryItem(g.id, { active: !g.active });
+        break;
+      }
+      case "adm-toggle-gallery-module": {
+        const next = setGalleryEnabled(!getDb().settings?.galleryEnabled);
+        toast(next ? "✅ Gallery Module ON किया गया (User Panel में सक्रिय)।" : "✅ Gallery Module OFF किया गया (User Panel में छिपा, डेटा सुरक्षित)।");
         break;
       }
       case "adm-del-gal":
@@ -1171,6 +1205,26 @@ document.addEventListener("click", async (e) => {
     }
   } catch (err) {
     toast(err?.message || "त्रुटि आई, कृपया पुनः प्रयास करें।");
+  }
+});
+
+// Live YouTube / Facebook Video Link Preview (User & Admin Listing Forms)
+document.addEventListener("input", (e) => {
+  if (e.target.id === "ul-video") {
+    const box = document.getElementById("ul-video-preview");
+    if (box) box.innerHTML = videoPreviewMarkup(e.target.value);
+    if (ui.createDraft) ui.createDraft.videoUrl = e.target.value;
+    return;
+  }
+  if (e.target.id === "adm-video-url") {
+    const box = document.getElementById("adm-video-preview");
+    if (box) box.innerHTML = videoPreviewMarkup(e.target.value);
+    return;
+  }
+  if (e.target.id === "adm-live-url") {
+    const box = document.getElementById("adm-live-preview");
+    if (box) box.innerHTML = videoPreviewMarkup(e.target.value);
+    return;
   }
 });
 
@@ -1642,17 +1696,24 @@ document.addEventListener("submit", async (e) => {
         break;
       }
       case "adm-save-listing": {
-        const vUrl = String(fd.get("videoUrl") || "").trim();
-        const yt = parseYouTubeId(vUrl);
-        const fb = !yt ? parseFacebookVideoUrl(vUrl) : "";
-        if (vUrl && !yt && !fb) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        const existingType = String(fd.get("existingListingType") || "");
+        const vUrlRaw = String(fd.get("videoUrl") || "").trim();
+        const vInfo = inspectVideoUrl(vUrlRaw);
+        if (!vInfo.empty && !vInfo.valid) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        if (existingType === "live" && !vInfo.valid) throw new Error("कृपया वैध YouTube Live / Recorded या Facebook वीडियो लिंक दर्ज करें।");
         const patch = {
           title: String(fd.get("title") || "").trim(),
           description: String(fd.get("description") || "").trim(),
           location: String(fd.get("location") || "").trim(),
-          videoUrl: vUrl,
-          videoType: yt ? "youtube" : fb ? "facebook" : "",
+          videoUrl: vInfo.valid ? vInfo.normalizedUrl : "",
+          videoType: vInfo.valid ? vInfo.provider : "",
         };
+        if (existingType === "live") {
+          patch.listingType = "live";
+          patch.videoMode = fd.get("videoMode") === "recorded" ? "recorded" : "live";
+        } else if (vInfo.valid) {
+          patch.listingType = "video";
+        }
         if (form.querySelector('[name="authorDisplayName"]')) patch.authorDisplayName = String(fd.get("authorDisplayName") || "").trim();
         if (form.querySelector('[name="aspectRatio"]')) patch.aspectRatio = String(fd.get("aspectRatio") || "16:9");
         if (form.querySelector('[name="category"]')) patch.category = String(fd.get("category") || "").trim();
@@ -1660,14 +1721,17 @@ document.addEventListener("submit", async (e) => {
         if (form.querySelector('[name="priceOrTag"]')) patch.priceOrTag = String(fd.get("priceOrTag") || "").trim();
         if (form.querySelector('[name="contact"]')) patch.contact = String(fd.get("contact") || "").trim();
         if (form.querySelector('[name="docUrl"]')) patch.docUrl = String(fd.get("docUrl") || "").trim();
+        if (form.querySelector('[name="removeImage"]')?.checked) {
+          patch.image = "";
+        }
         const f = form.querySelector('[name="imageFile"]')?.files?.[0];
         if (f) {
-          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          const up = await uploadImageWithGuard(f, { ...(db.settings.uploadCfg || {}), maxBytes: 5 * 1024 * 1024 }, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
           patch.image = up.url;
-          patch.listingType = "photo";
+          if (existingType !== "live") patch.listingType = "photo";
         }
         updateListing(String(fd.get("id")), patch);
-        setAdminMod("listing", { mode: getSession().params?.mode || "all" });
+        setAdminMod("listing", { mode: getSession().params?.mode || (existingType === "live" ? "live" : "all") });
         toast("✅ लिस्टिंग अपडेट हुई!");
         break;
       }
@@ -1857,19 +1921,19 @@ document.addEventListener("submit", async (e) => {
       // ---- v4.1.2 NEW FORM HANDLERS ----
       case "user-submit-listing": {
         const listingType = fd.get("listingType") === "video" ? "video" : "text";
-        const vUrl = String(fd.get("videoUrl") || "").trim();
-        const yt = listingType === "video" ? parseYouTubeId(vUrl) : "";
-        const fb = listingType === "video" && !yt ? parseFacebookVideoUrl(vUrl) : "";
-        if (listingType === "video" && !yt && !fb) {
-          throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        const vUrlRaw = String(fd.get("videoUrl") || "").trim();
+        const vInfo = listingType === "video" ? inspectVideoUrl(vUrlRaw) : null;
+        if (listingType === "video" && !vInfo?.valid) {
+          throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें (उदा. https://youtu.be/... या https://www.facebook.com/watch/?v=...)।");
         }
         submitUserListing({
           listingType,
           title: fd.get("title"),
           description: fd.get("description"),
-          videoUrl: vUrl,
-          videoType: yt ? "youtube" : fb ? "facebook" : "",
+          videoUrl: listingType === "video" ? vInfo.normalizedUrl : "",
+          videoType: listingType === "video" ? vInfo.provider : "",
         });
+        ui.createDraft = { title: "", description: "", videoUrl: "" };
         toast("✅ लिस्टिंग सबमिट हुई! Admin Approval के बाद Home Page पर दिखाई देगी।");
         form.reset();
         navigate("create", { type: listingType });
@@ -1893,17 +1957,16 @@ document.addEventListener("submit", async (e) => {
           const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
           image = up.url;
         }
-        const vUrl = String(fd.get("videoUrl") || "").trim();
-        const yt = parseYouTubeId(vUrl);
-        const fb = !yt ? parseFacebookVideoUrl(vUrl) : "";
-        if (vUrl && !yt && !fb) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        const vUrlRaw = String(fd.get("videoUrl") || "").trim();
+        const vInfo = inspectVideoUrl(vUrlRaw);
+        if (!vInfo.empty && !vInfo.valid) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
         saveMainOffice({
           title: String(fd.get("title") || "").trim(),
           body: String(fd.get("body") || "").trim(),
           image,
           aspectRatio: String(fd.get("aspectRatio") || "16:9"),
-          videoUrl: vUrl,
-          videoType: yt ? "youtube" : fb ? "facebook" : "",
+          videoUrl: vInfo.valid ? vInfo.normalizedUrl : "",
+          videoType: vInfo.valid ? vInfo.provider : "",
         });
         toast("✅ Main Office Listing सेव हुई और Home Page पर सबसे ऊपर लाइव है!");
         break;
@@ -1922,28 +1985,32 @@ document.addEventListener("submit", async (e) => {
         let image = "";
         const f = form.querySelector('[name="imageFile"]')?.files?.[0];
         if (f) {
-          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          const up = await uploadImageWithGuard(f, { ...(db.settings.uploadCfg || {}), maxBytes: 5 * 1024 * 1024 }, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
           image = up.url;
         }
         if (listingType === "photo" && !image) {
           throw new Error("कृपया Photo Listing के लिए एक फ़ोटो अपलोड करें।");
         }
-        const vUrl = String(fd.get("videoUrl") || "").trim();
-        const yt = listingType === "video" ? parseYouTubeId(vUrl) : "";
-        const fb = listingType === "video" && !yt ? parseFacebookVideoUrl(vUrl) : "";
-        if (listingType === "video" && !yt && !fb) {
+        const isVideoLike = listingType === "video" || listingType === "live";
+        const vUrlRaw = String(fd.get("videoUrl") || "").trim();
+        const vInfo = isVideoLike ? inspectVideoUrl(vUrlRaw) : null;
+        if (isVideoLike && !vInfo?.valid) {
           throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
         }
+        const videoMode = listingType === "live"
+          ? (fd.get("videoMode") === "recorded" ? "recorded" : "live")
+          : "";
         const created = addListing({
           listingType,
+          videoMode,
           sourceType,
           isDemo: false,
           targetUserId,
           authorDisplayName,
           title: fd.get("title"),
           description: fd.get("description"),
-          videoUrl: vUrl,
-          videoType: yt ? "youtube" : fb ? "facebook" : "",
+          videoUrl: isVideoLike ? vInfo.normalizedUrl : "",
+          videoType: isVideoLike ? vInfo.provider : "",
           image,
           aspectRatio: String(fd.get("aspectRatio") || "16:9"),
           location: fd.get("location"),
@@ -1951,11 +2018,13 @@ document.addEventListener("submit", async (e) => {
           published: fd.get("published") !== "false",
         });
         toast(
-          created.sourceType === "org"
+          listingType === "live"
+            ? (videoMode === "live" ? `🔴 LIVE LISTING (${created.aspectRatio}) प्रकाशित हुई!` : `🎬 RECORDED VIDEO (${created.aspectRatio}) सेव हुआ!`)
+            : created.sourceType === "org"
             ? `✅ संगठन की ओर से (${created.authorDisplayName}) लिस्टिंग सेव हुई!`
             : created.sourceType === "behalf"
             ? `✅ सदस्य (${created.authorDisplayName}) की ओर से लिस्टिंग सेव हुई!`
-            : `✅ ${listingType === "photo" ? "Photo Listing (Home + Gallery)" : "लिस्टिंग"} सेव हुई!`
+            : `✅ ${listingType === "photo" ? "Photo Listing" : "लिस्टिंग"} सेव हुई!`
         );
         setAdminMod("listing", { mode: listingType, sourceType });
         break;

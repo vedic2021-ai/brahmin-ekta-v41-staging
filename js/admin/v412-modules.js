@@ -11,7 +11,7 @@
 
 import { esc, safeUrl } from "../utils/crypto.js";
 import { icon } from "../components/icons.js";
-import { avatarHtml, sourceBadgeHtml } from "../components/ui.js";
+import { avatarHtml, sourceBadgeHtml, videoPreviewMarkup } from "../components/ui.js";
 import { ORG_LEVELS, formatLocation } from "../data/india-locations.js";
 import { ADMIN_MODULES_META } from "../data/seed.js";
 import { getDb, hasAdminMod, currentUser } from "../services/store.js";
@@ -273,16 +273,19 @@ export function modMainOffice(db) {
 // 3. ADMIN LISTING MANAGEMENT (Text / Video / Photo 1:1|16:9|9:16 + Create Listing on Behalf of Organization + Behalf-of-User + Approval Queue!)
 // ============================================================================
 export function modListingV2(db, params = {}) {
-  const mode = params.mode || "text"; // text | video | photo | org | pending | all
+  const mode = params.mode || "text"; // text | video | live | photo | org | pending | all
   const sourceType = ["org", "admin", "behalf"].includes(params.sourceType) ? params.sourceType : "org";
   const editId = params.editListingId || "";
   const memberQuery = String(params.mq || "").trim().toLowerCase();
   const pendingList = (db.listings || []).filter((l) => l.status === "pending");
   const allItems = [...(db.listings || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const liveItems = allItems.filter((l) => l.listingType === "live");
   const adminCreatedList = allItems.filter((l) => l.sourceType !== "user");
   const displayedList =
     mode === "pending"
       ? []
+      : mode === "live"
+      ? liveItems
       : mode === "org"
       ? adminCreatedList
       : allItems;
@@ -296,19 +299,80 @@ export function modListingV2(db, params = {}) {
       ${modHead(`ADMIN LISTING MANAGEMENT (${allItems.length})`, "home", "Home पर देखें ↗")}
 
       <div class="be-tabs">
-        <button type="button" class="be-tab ${mode === "text" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="text">📝 A. TEXT LISTING</button>
-        <button type="button" class="be-tab ${mode === "video" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="video">▶️ B. VIDEO LINK</button>
-        <button type="button" class="be-tab ${mode === "photo" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="photo">🖼️ C. PHOTO (1:1/16:9/9:16)</button>
+        <button type="button" class="be-tab ${mode === "text" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="text">📝 Text Listing</button>
+        <button type="button" class="be-tab ${mode === "video" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="video">▶️ Video Link</button>
+        <button type="button" class="be-tab ${mode === "live" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="live">🔴 LIVE LISTING (${liveItems.length})</button>
         <button type="button" class="be-tab ${mode === "org" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="org">🏢 Admin / संगठन (${adminCreatedList.length})</button>
-        <button type="button" class="be-tab ${mode === "pending" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="pending">⏳ Approval Queue (${pendingList.length})</button>
+        <button type="button" class="be-tab ${mode === "pending" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="pending">⏳ Pending Approval (${pendingList.length})</button>
         <button type="button" class="be-tab ${mode === "all" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="all">📋 सभी (${allItems.length})</button>
       </div>
+
+      ${
+        mode === "live"
+          ? `<form class="be-card be-stack-sm" data-form="adm-add-listing-v2" style="border-left:4px solid #DC2626;background:linear-gradient(180deg,#FFFBFB,#FFFFFF)">
+              <input type="hidden" name="listingType" value="live" />
+              <input type="hidden" name="sourceType" value="org" />
+              <h3 class="be-card__title">🔴 नई LIVE / RECORDED VIDEO LISTING जोड़ें</h3>
+              <p class="be-hint" style="margin:0">YouTube Live या Recorded Video लिंक डालें। लाइव समाप्त होने के बाद आप एक क्लिक में <b>LIVE → RECORDED</b> बदलकर रिकॉर्डिंग इसी वेबसाइट पर सुरक्षित रख सकते हैं।</p>
+              <div class="be-grid-2">
+                <div class="be-field">
+                  <label>वीडियो मोड (Mode) *</label>
+                  <select name="videoMode">
+                    <option value="live">🔴 LIVE (अभी लाइव चल रहा है)</option>
+                    <option value="recorded">🎬 RECORDED VIDEO (रिकॉर्डेड वीडियो)</option>
+                  </select>
+                </div>
+                <div class="be-field">
+                  <label>वीडियो फ़ॉर्मेट (Aspect Ratio) *</label>
+                  <select name="aspectRatio">
+                    <option value="16:9">16:9 (Landscape / चौड़ा वीडियो)</option>
+                    <option value="9:16">9:16 (Vertical / लंबा Reels/Shorts)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="be-grid-2">
+                <div class="be-field">
+                  <label>शीर्षक (Title) *</label>
+                  <input name="title" required minlength="3" placeholder="उदा. श्रीमद्भागवत महासत्संग — सीधा प्रसारण" />
+                </div>
+                <div class="be-field">
+                  <label>प्रस्तुतकर्ता / Display Name *</label>
+                  <input name="authorDisplayName" required value="ब्राह्मण एकता लाइव" placeholder="उदा. ब्राह्मण एकता लाइव" />
+                </div>
+              </div>
+              <div class="be-field">
+                <label>YouTube Live / Recorded या Facebook Video Link *</label>
+                <input id="adm-live-url" name="videoUrl" type="text" inputmode="url" autocomplete="off" required placeholder="https://www.youtube.com/live/... या https://youtu.be/..." />
+              </div>
+              <div id="adm-live-preview"></div>
+              <div class="be-grid-2">
+                <div class="be-field">
+                  <label>Thumbnail फ़ोटो अपलोड (वैकल्पिक, JPG/PNG/WebP)</label>
+                  <input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" />
+                  <small class="be-hint">खाली रखने पर YouTube का ऑटो थंबनेल उपयोग होगा।</small>
+                </div>
+                <div class="be-field">
+                  <label>स्थिति (ON / OFF)</label>
+                  <select name="published">
+                    <option value="true">ON — तुरंत User Panel में दिखाएँ</option>
+                    <option value="false">OFF — अभी छिपाएँ (Draft)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="be-field">
+                <label>विवरण (Description — वैकल्पिक)</label>
+                <textarea name="description" style="min-height:68px" placeholder="कार्यक्रम का समय, स्थान या संक्षिप्त जानकारी..."></textarea>
+              </div>
+              <button type="submit" class="be-btn be-btn--primary" style="justify-self:start">🔴 LIVE / RECORDED लिस्टिंग प्रकाशित करें</button>
+            </form>`
+          : ""
+      }
 
       ${
         ["text", "video", "photo"].includes(mode)
           ? `<form class="be-card be-stack-sm" data-form="adm-add-listing-v2">
               <input type="hidden" name="listingType" value="${esc(mode)}" />
-              <h3 class="be-card__title">+ नई ${mode === "text" ? "TEXT" : mode === "video" ? "VIDEO LINK (YouTube/FB)" : "PHOTO (Home + Gallery)"} LISTING बनाएँ</h3>
+              <h3 class="be-card__title">+ नई ${mode === "text" ? "TEXT" : mode === "video" ? "VIDEO LINK (YouTube/FB)" : "PHOTO"} LISTING बनाएँ</h3>
 
               <div class="be-card" style="background:#FFF8EB;border-color:rgba(212,175,55,.65);padding:12px">
                 <b style="display:block;font-size:13px;color:#4A0B13;margin-bottom:8px">प्रकाशन स्रोत चुनें (Create Listing Mode)</b>
@@ -367,7 +431,8 @@ export function modListingV2(db, params = {}) {
               <div class="be-field"><label>शीर्षक (Heading) *</label><input name="title" required placeholder="लिस्टिंग शीर्षक..." /></div>
               ${
                 mode === "video"
-                  ? `<div class="be-field"><label>YouTube / Facebook Video Link *</label><input name="videoUrl" type="url" required placeholder="https://youtu.be/... या https://www.facebook.com/..." /><small class="be-hint">जहाँ समर्थित हो, वीडियो वेबसाइट के अंदर ही Embed होकर Play होगा।</small></div>`
+                  ? `<div class="be-field"><label>YouTube / Facebook Video Link *</label><input id="adm-video-url" name="videoUrl" type="text" inputmode="url" autocomplete="off" required placeholder="https://youtu.be/... या https://www.facebook.com/watch/?v=..." /><small class="be-hint">जहाँ समर्थित हो, वीडियो वेबसाइट के अंदर ही Embed होकर Play होगा; साथ ही Open विकल्प हमेशा दिखेगा।</small></div>
+                     <div id="adm-video-preview"></div>`
                   : ""
               }
               ${
@@ -381,8 +446,7 @@ export function modListingV2(db, params = {}) {
                            <option value="9:16">9:16 (Vertical / Story)</option>
                          </select>
                        </div>
-                     </div>
-                     <small class="be-hint">✨ प्रकाशित होते ही यह Photo <b>Home Page और Gallery दोनों</b> में दिखाई देगी।</small>`
+                     </div>`
                   : ""
               }
               <div class="be-field"><label>विवरण (Description) ${mode === "text" ? "*" : ""}</label><textarea name="description" ${mode === "text" ? "required" : ""} style="min-height:80px"></textarea></div>
@@ -409,8 +473,8 @@ export function modListingV2(db, params = {}) {
             ? pendingList
                 .map(
                   (l) => `<div class="be-card be-stack-sm" style="border-left:4px solid var(--be-saffron)">
-                    <div class="be-row-between">
-                      <div>${sourceBadgeHtml(l, { forAdmin: true })} <span class="be-chip">${esc(l.listingType)}</span> <b>${esc(l.title)}</b><br/><small class="be-hint">${esc(l.authorDisplayName || "")} · ${esc(l.location || "")}</small></div>
+                    <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
+                      <div>${sourceBadgeHtml(l, { forAdmin: true })} <span class="be-chip">${esc(l.listingType === "video" ? "Video" : "Text")}</span> <b>${esc(l.title)}</b><br/><small class="be-hint">${esc(l.authorDisplayName || "")} · ${esc(l.location || "")}</small></div>
                       <div class="be-row">
                         <button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-approve-listing" data-id="${l.id}">✓ Approve & Publish</button>
                         <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-status-listing" data-id="${l.id}" data-status="rejected">Reject</button>
@@ -418,11 +482,17 @@ export function modListingV2(db, params = {}) {
                       </div>
                     </div>
                     ${l.description ? `<p class="be-hint">${esc(l.description)}</p>` : ""}
-                    ${l.videoUrl ? `<small class="be-muted">🔗 ${esc(l.videoUrl)}</small>` : ""}
+                    ${l.videoUrl ? videoPreviewMarkup(l.videoUrl) : ""}
                   </div>`
                 )
                 .join("")
             : `<div class="be-card"><p class="be-hint">✅ अभी कोई लंबित User Listing नहीं है।</p></div>`
+          : ""
+      }
+
+      ${
+        mode === "live" && liveItems.length === 0
+          ? `<div class="be-card"><p class="be-hint">अभी कोई LIVE या RECORDED वीडियो लिस्टिंग नहीं जोड़ी गई है। ऊपर फ़ॉर्म से जोड़ें।</p></div>`
           : ""
       }
 
@@ -431,43 +501,67 @@ export function modListingV2(db, params = {}) {
           editId === l.id
             ? `<form class="be-card be-stack-sm" data-form="adm-save-listing" style="border:2px solid var(--be-gold)">
                 <input type="hidden" name="id" value="${esc(l.id)}" />
-                <h3 class="be-card__title">✏️ लिस्टिंग संपादित करें ${sourceBadgeHtml(l, { forAdmin: true })}</h3>
+                <input type="hidden" name="existingListingType" value="${esc(l.listingType || "")}" />
+                <h3 class="be-card__title">✏️ ${l.listingType === "live" ? "LIVE / RECORDED लिस्टिंग संपादित करें" : "लिस्टिंग संपादित करें"} ${sourceBadgeHtml(l, { forAdmin: true })}</h3>
                 <div class="be-grid-2">
                   <div class="be-field"><label>शीर्षक *</label><input name="title" value="${esc(l.title)}" required /></div>
                   <div class="be-field"><label>Display Name / प्रस्तुतकर्ता नाम</label><input name="authorDisplayName" value="${esc(l.authorDisplayName || "")}" /></div>
-                  <div class="be-field"><label>YouTube / Facebook Video Link</label><input name="videoUrl" value="${esc(l.videoUrl || "")}" /></div>
-                  <div class="be-field"><label>Image Ratio</label>
+                  ${
+                    l.listingType === "live"
+                      ? `<div class="be-field"><label>वीडियो मोड (LIVE ↔ RECORDED)</label>
+                           <select name="videoMode">
+                             <option value="live" ${l.videoMode !== "recorded" ? "selected" : ""}>🔴 LIVE</option>
+                             <option value="recorded" ${l.videoMode === "recorded" ? "selected" : ""}>🎬 RECORDED VIDEO</option>
+                           </select>
+                         </div>`
+                      : ""
+                  }
+                  <div class="be-field"><label>YouTube / Facebook Video Link</label><input name="videoUrl" type="text" inputmode="url" value="${esc(l.videoUrl || "")}" /></div>
+                  <div class="be-field"><label>Video / Image Ratio</label>
                     <select name="aspectRatio">
-                      <option value="16:9" ${l.aspectRatio === "16:9" ? "selected" : ""}>16:9</option>
-                      <option value="1:1" ${l.aspectRatio === "1:1" ? "selected" : ""}>1:1</option>
-                      <option value="9:16" ${l.aspectRatio === "9:16" ? "selected" : ""}>9:16</option>
+                      <option value="16:9" ${l.aspectRatio === "16:9" ? "selected" : ""}>16:9 (Landscape)</option>
+                      <option value="9:16" ${l.aspectRatio === "9:16" ? "selected" : ""}>9:16 (Vertical)</option>
+                      ${l.listingType !== "live" ? `<option value="1:1" ${l.aspectRatio === "1:1" ? "selected" : ""}>1:1</option>` : ""}
                     </select>
                   </div>
-                  <div class="be-field"><label>नई Photo Upload (वैकल्पिक)</label><input name="imageFile" type="file" accept="image/*" /></div>
+                  <div class="be-field"><label>${l.listingType === "live" ? "नया Thumbnail Upload (वैकल्पिक)" : "नई Photo Upload (वैकल्पिक)"}</label><input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" /></div>
                   <div class="be-field"><label>स्थान</label><input name="location" value="${esc(l.location || "")}" /></div>
                 </div>
-                <div class="be-field"><label>विवरण *</label><textarea name="description">${esc(l.description || "")}</textarea></div>
+                ${l.image ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="removeImage" value="1" /> वर्तमान Thumbnail / फ़ोटो हटाएँ</label>` : ""}
+                <div class="be-field"><label>विवरण</label><textarea name="description">${esc(l.description || "")}</textarea></div>
                 <div class="be-row"><button type="submit" class="be-btn be-btn--green be-btn--sm">Save करें</button><button type="button" class="be-btn be-btn--sm" data-act="adm-lst-mode" data-mode="${esc(mode)}">रद्द</button></div>
               </form>`
-            : `<div class="be-card be-stack-sm">
-                <div class="be-row-between">
+            : `<div class="be-card be-stack-sm" ${l.listingType === "live" && l.videoMode !== "recorded" ? 'style="border-left:4px solid #DC2626"' : ""}>
+                <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
                   <div class="be-row" style="flex:1;min-width:200px">
                     ${safeUrl(l.image) ? `<img src="${esc(safeUrl(l.image))}" alt="" style="width:68px;height:46px;object-fit:cover;border-radius:8px;flex-shrink:0" />` : ""}
                     <div>
                       <b>${esc(l.title)}</b>
                       <div class="be-row" style="gap:4px;margin:4px 0">
+                        ${
+                          l.listingType === "live"
+                            ? l.videoMode === "recorded"
+                              ? `<span class="be-chip be-chip--sky">🎬 RECORDED · ${esc(l.aspectRatio || "16:9")}</span>`
+                              : `<span class="be-live-inline-chip"><i class="be-live-dot"></i>LIVE · ${esc(l.aspectRatio || "16:9")}</span>`
+                            : ""
+                        }
                         ${sourceBadgeHtml(l, { forAdmin: true })}
                         <span class="be-chip">${esc(l.listingType || "text")}${l.listingType === "photo" ? ` · ${esc(l.aspectRatio || "16:9")}` : ""}</span>
                         <span class="be-chip ${l.status === "approved" ? "be-chip--green" : l.status === "rejected" ? "be-chip--red" : "be-chip--saffron"}">${esc(l.status)}</span>
-                        <span class="be-chip ${l.published ? "be-chip--green" : "be-chip--red"}">${l.published ? "Live" : "Unpublished"}</span>
+                        <span class="be-chip ${l.published ? "be-chip--green" : "be-chip--red"}">${l.published ? "ON (Live)" : "OFF"}</span>
                       </div>
                       <small class="be-muted">Display Name: <b>${esc(l.authorDisplayName || "—")}</b>${l.createdByAdminName && l.sourceType !== "user" ? ` · Admin रिकॉर्ड: ${esc(l.createdByAdminName)} (${esc(l.createdByAdminRole)})` : ""}${l.createdAt ? ` · ${new Date(l.createdAt).toLocaleDateString("en-IN")}` : ""}</small>
                     </div>
                   </div>
                   <div class="be-row">
+                    ${
+                      l.listingType === "live"
+                        ? `<button type="button" class="be-btn ${l.videoMode === "recorded" ? "be-btn--primary" : "be-btn--gold"} be-btn--sm" data-act="adm-toggle-live-mode" data-id="${l.id}">${l.videoMode === "recorded" ? "🔴 LIVE करें" : "🎬 RECORDED करें"}</button>`
+                        : ""
+                    }
                     <button type="button" class="be-btn be-btn--sm" data-act="adm-edit-listing" data-id="${l.id}">Edit</button>
                     ${l.status !== "approved" ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-approve-listing" data-id="${l.id}">Approve</button>` : ""}
-                    <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-listing" data-id="${l.id}">${l.published ? "Unpublish" : "Publish"}</button>
+                    <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-listing" data-id="${l.id}">${l.published ? "OFF करें" : "ON करें"}</button>
                     <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-listing" data-id="${l.id}">Delete</button>
                   </div>
                 </div>
