@@ -430,7 +430,7 @@ export async function initStore() {
     db = await buildInitialDb();
     save();
   }
-  // Ensure defaults exist on older v2/v3/v4 caches
+  // Ensure defaults exist on older caches + safe one-time v4.1.3 clean Home migration
   db.customLocations = db.customLocations || [];
   db.orgProfile = { ...structuredClone(SEED_ORG_PROFILE), ...(db.orgProfile || {}) };
   if (!Array.isArray(db.committees)) db.committees = structuredClone(SEED_COMMITTEES);
@@ -438,6 +438,13 @@ export async function initStore() {
   if (!Array.isArray(db.listings)) db.listings = structuredClone(SEED_LISTINGS);
   if (!Array.isArray(db.announcements)) db.announcements = structuredClone(SEED_ANNOUNCEMENTS);
   if (!Array.isArray(db.gallery)) db.gallery = structuredClone(SEED_GALLERY);
+  let didUiMigrate = false;
+  if (db.uiVersion !== "4.1.3") {
+    db.homeSections = structuredClone(SEED_HOME_SECTIONS);
+    db.menuItems = structuredClone(SEED_MENU_ITEMS);
+    db.uiVersion = "4.1.3";
+    didUiMigrate = true;
+  }
   if (!Array.isArray(db.homeSections)) db.homeSections = structuredClone(SEED_HOME_SECTIONS);
   for (const sec of SEED_HOME_SECTIONS) {
     if (!db.homeSections.some((s) => s.id === sec.id)) db.homeSections.push(structuredClone(sec));
@@ -445,6 +452,7 @@ export async function initStore() {
   if (!Array.isArray(db.menuItems)) db.menuItems = structuredClone(SEED_MENU_ITEMS);
   if (!db.mainOffice || typeof db.mainOffice !== "object") db.mainOffice = structuredClone(SEED_MAIN_OFFICE);
   if (!Array.isArray(db.polls)) db.polls = structuredClone(SEED_POLLS);
+  if (didUiMigrate) save();
   // Ensure every approved leaderApp has a contiguous order integer
   const approvedApps = (db.leaderApps || []).filter((a) => a.status === "approved");
   if (approvedApps.some((a) => typeof a.order !== "number")) {

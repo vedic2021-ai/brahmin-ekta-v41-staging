@@ -34,7 +34,7 @@ export function renderProfile() {
       <div class="be-card be-card--warm">
         <div class="be-row" style="gap:14px">
           ${avatarHtml(u, true)}
-          <div style="flex:1;min-width:190px">
+          <div style="flex:1;min-width:0;overflow-wrap:anywhere">
             <h2 style="color:#4A0B13">${esc(u?.name)}</h2>
             <p class="be-hint">📞 +91 ${esc(u?.mobile)}${u?.gotra ? ` · गोत्र: ${esc(u.gotra)}` : ""}</p>
             <p class="be-hint">📍 ${esc(formatLocation(u?.location))}</p>
@@ -175,7 +175,7 @@ export function renderEditProfile(params = {}) {
         <form class="be-stack-sm" data-form="edit-profile">
           <div class="be-row" style="gap:14px">
             ${avatarHtml(u, true)}
-            <div class="be-field" style="flex:1">
+            <div class="be-field" style="flex:1;min-width:0">
               <label for="ep-photo">प्रोफ़ाइल फ़ोटो बदलें (स्वतः Compress होगी)</label>
               <input id="ep-photo" name="photoFile" type="file" accept="image/*" />
             </div>
@@ -228,7 +228,7 @@ export function renderSettings() {
         </div>
         <div class="be-switch-row">
           <div><b>ऐप संस्करण</b><br/><small class="be-hint">नवीनतम वेब ऐप संस्करण</small></div>
-          <span class="be-chip be-chip--green">v4.1.0</span>
+          <span class="be-chip be-chip--green">v4.1.3</span>
         </div>
       </div>
     </div>

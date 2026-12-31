@@ -269,13 +269,13 @@ function setupPwa() {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swRefreshed) return;
       swRefreshed = true;
-      toast("✨ नया संस्करण (v4.1.2) तैयार है — ताज़ा लोड किया गया।");
+      toast("✨ नया संस्करण (v4.1.3) तैयार है — ताज़ा लोड किया गया।");
     });
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register("./sw.js", { updateViaCache: "none" })
         .then((reg) => {
-          console.log("[BRAHMIN EKTA] Service Worker v4.1.2 registered.");
+          console.log("[BRAHMIN EKTA] Service Worker v4.1.3 registered.");
           reg.update?.().catch(() => {});
         })
         .catch((err) => {
@@ -449,6 +449,8 @@ function renderApp() {
   const isPublicScreen = ["splash", "login", "pin", "newpin", "register", "adminlogin", "verify"].includes(s.screen);
   if (!u && !isPublicScreen) {
     s.screen = "login";
+  } else if (u && s.view !== "admin" && ["splash", "login", "pin", "register"].includes(s.screen)) {
+    s.screen = "home";
   }
   const view = canAccessAdmin(u) && s.view === "admin" ? "admin" : "user";
   const isAdminRoute = view === "admin" || s.screen === "adminlogin";
@@ -477,7 +479,6 @@ function renderApp() {
       <main class="be-main ${isAuthScreen ? "is-auth" : ""}">
         ${renderScreen(s.screen, s.params)}
       </main>
-      ${!isAuthScreen ? footerHtml() : ""}
       ${u && !isAuthScreen ? bottomNavHtml(s.screen) : ""}
     `;
 
