@@ -7,7 +7,15 @@
 
 import { esc, safeUrl } from "../utils/crypto.js";
 import { icon } from "../components/icons.js";
-import { carouselHtml, postCardHtml, listingCardHtml, backBar, avatarHtml } from "../components/ui.js";
+import {
+  carouselHtml,
+  postCardHtml,
+  listingCardHtml,
+  listingFeedCardHtml,
+  pollCardHtml,
+  backBar,
+  avatarHtml,
+} from "../components/ui.js";
 import { INDIA_STATES, formatLocation } from "../data/india-locations.js";
 import {
   getDb,
@@ -26,8 +34,14 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
 
   const memberCount = db.users.filter((x) => x.isMember && x.memberStatus === "approved").length;
   const officerCount = db.leaderApps.filter((a) => a.status === "approved").length;
-  const listingCount = (db.listings || []).filter((l) => l.published && l.status === "approved").length;
+  const publishedListings = (db.listings || [])
+    .filter((l) => l.published && l.status === "approved" && l.active !== false)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const stateCount = new Set(db.users.map((x) => x.location?.state).filter(Boolean)).size;
+
+  const sideBanners = (db.banners || [])
+    .filter((b) => b.placement === "side" && b.active)
+    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
   const publishedPosts = db.posts
     .filter((p) => p.status === "published")
@@ -37,10 +51,7 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
     .filter((a) => a.active)
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
-  const visibleListings = (db.listings || [])
-    .filter((l) => l.published && l.status === "approved")
-    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
-    .slice(0, 4);
+  const activePolls = (db.polls || []).filter((p) => p.published);
 
   const activeCommittees = (db.committees || [])
     .filter((c) => c.active)
@@ -55,44 +66,28 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
     .filter((m) => m.enabled)
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
+  const mo = db.mainOffice;
+
   const sectionRenderers = {
-    carousel: () => carouselHtml(db.banners, slideIdx),
-
-    notices: (sec) =>
-      activeAnnouncements.length
-        ? `<section class="be-card be-notice-board" data-home-sec="notices">
-            <div class="be-row-between" style="margin-bottom:8px">
-              <h3 class="be-card__title" style="margin:0">${icon("bell", 18)} ${esc(sec.title || "ताज़ा घोषणाएँ")}</h3>
-              <span class="be-chip be-chip--saffron">${activeAnnouncements.length} सूचना</span>
-            </div>
-            <div class="be-stack-sm">
-              ${activeAnnouncements
-                .slice(0, 3)
-                .map(
-                  (a) => `<div class="be-notice-item">
-                    <div>
-                      <span class="be-chip be-chip--gold" style="font-size:10px;padding:2px 7px">${esc(a.badge || "सूचना")}</span>
-                      <b>${esc(a.title)}</b>
-                      <p class="be-hint">${esc(a.body)}</p>
-                    </div>
-                    ${safeUrl(a.linkUrl) ? `<a class="be-btn be-btn--sm" href="${esc(safeUrl(a.linkUrl))}" target="_blank" rel="noopener">देखें ›</a>` : ""}
-                  </div>`
-                )
-                .join("")}
-            </div>
-          </section>`
-        : "",
-
-    membershipBanner: () =>
-      !mem && u?.memberStatus !== "pending" && db.settings.membershipEnabled
-        ? `<button type="button" class="be-join-cta" data-home-sec="membershipBanner" data-act="join-membership">
-            <span class="be-join-cta__ic">★</span>
-            <span>
-              <b>JOIN FREE MEMBERSHIP · निःशुल्क सदस्यता लें</b>
-              <span>एक टैप में जुड़ें और तुरंत QR सत्यापित डिजिटल ID कार्ड प्राप्त करें!</span>
-            </span>
-          </button>`
-        : "",
+    carousel: () => `
+      <div class="${sideBanners.length ? "be-hero-with-side" : ""}" data-home-sec="carousel">
+        <div>${carouselHtml(db.banners, slideIdx)}</div>
+        ${
+          sideBanners.length
+            ? `<div class="be-side-banners">
+                ${sideBanners
+                  .slice(0, 2)
+                  .map(
+                    (sb) => `<button type="button" class="be-side-banner" data-act="open-banner" data-id="${esc(sb.id)}" style="background-image:linear-gradient(180deg,rgba(45,8,12,.15),rgba(45,8,12,.78)),url('${esc(safeUrl(sb.image) || "./assets/banner-unity.jpg")}')">
+                      ${sb.tag ? `<span class="be-chip be-chip--gold" style="font-size:10px">${esc(sb.tag)}</span>` : ""}
+                      <b>${esc(sb.title)}</b>
+                    </button>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+      </div>`,
 
     quickGrid: () =>
       menuTiles.length
@@ -113,77 +108,46 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
           </div>`
         : "",
 
-    listingsSection: (sec) =>
-      visibleListings.length
-        ? `<section class="be-stack-sm" data-home-sec="listingsSection">
+    mainOfficeSection: () =>
+      mo && mo.active !== false && mo.published !== false && (mo.title || mo.body)
+        ? `<section class="be-stack-sm" data-home-sec="mainOfficeSection">
+            ${listingFeedCardHtml(mo, playingVideoId, { isMainOffice: true })}
+          </section>`
+        : "",
+
+    pollsSection: (sec) =>
+      activePolls.length
+        ? `<section class="be-stack-sm" data-home-sec="pollsSection">
             <div class="be-section-head">
-              <h2>${icon("file", 20)} ${esc(sec.title || "प्रमुख सेवाएँ एवं लिस्टिंग्स")}</h2>
-              <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="listings">सभी देखें (${listingCount}) ›</button>
+              <h2>🗳️ ${esc(sec.title || "सक्रिय मतदान / चुनाव (Poll)")}</h2>
             </div>
-            <div class="be-lst-grid">
-              ${visibleListings.map((l) => listingCardHtml(l)).join("")}
-            </div>
+            ${activePolls.map((p) => pollCardHtml(p)).join("")}
           </section>`
         : "",
 
     feedSection: (sec) => `
       <section class="be-stack-sm" data-home-sec="feedSection">
         <div class="be-section-head">
-          <h2>${icon("sparkles", 20)} ${esc(sec.title || "सामुदायिक संदेश एवं वीडियो फ़ीड")}</h2>
+          <h2>${icon("sparkles", 20)} ${esc(sec.title || "प्रकाशित लिस्टिंग्स")}</h2>
           <div class="be-row">
-            ${canCreatePost(u) ? `<button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई पोस्ट</button>` : ""}
-            <span class="be-chip be-chip--saffron">${publishedPosts.length} पोस्ट</span>
+            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई लिस्टिंग</button>
           </div>
         </div>
         ${
           db.settings.globalFeedEnabled
-            ? publishedPosts.length
-              ? publishedPosts.map((p) => postCardHtml(p, false, playingVideoId)).join("")
-              : `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित पोस्ट नहीं है।</p></div>`
-            : `<div class="be-card"><p class="be-hint">प्रशासक द्वारा सामुदायिक फ़ीड अस्थायी रूप से बंद है।</p></div>`
+            ? (publishedListings.length || publishedPosts.length)
+              ? `${publishedListings.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")}${publishedPosts.map((p) => postCardHtml(p, false, playingVideoId)).join("")}`
+              : `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग नहीं है। आप 'नई लिस्टिंग' से Text या Video सबमिट कर सकते हैं।</p></div>`
+            : `<div class="be-card"><p class="be-hint">प्रशासक द्वारा फ़ीड अस्थायी रूप से बंद है।</p></div>`
         }
       </section>
     `,
-
-    orgStats: (sec) => `
-      <section class="be-card be-card--warm" data-home-sec="orgStats">
-        <h3 class="be-card__title">${icon("globe", 18)} ${esc(sec.title || "अखिल भारतीय संगठन झलक")}</h3>
-        <div class="be-stats-grid">
-          <div class="be-stat"><b>${db.users.length}</b><span>कुल पंजीकृत</span></div>
-          <div class="be-stat"><b>${memberCount}</b><span>सक्रिय सदस्य</span></div>
-          <div class="be-stat"><b>${officerCount}</b><span>पदाधिकारी</span></div>
-          <div class="be-stat"><b>${listingCount}</b><span>सक्रिय सेवाएँ</span></div>
-          <div class="be-stat"><b>${stateCount}</b><span>जुड़े राज्य</span></div>
-        </div>
-      </section>
-    `,
-
-    committeesSection: (sec) =>
-      activeCommittees.length
-        ? `<section class="be-stack-sm" data-home-sec="committeesSection">
-            <div class="be-section-head">
-              <h2>${icon("users", 20)} ${esc(sec.title || "प्रमुख समितियाँ व प्रकोष्ठ")}</h2>
-              <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="leaders">पदाधिकारी सूची ›</button>
-            </div>
-            <div class="be-grid-2">
-              ${activeCommittees
-                .map(
-                  (c) => `<div class="be-card">
-                    <div class="be-row-between"><b style="color:#4A0B13">${esc(c.name)}</b><span class="be-chip be-chip--gold">${esc(c.level)}</span></div>
-                    <p class="be-hint" style="margin-top:6px">${esc(c.description || "")}</p>
-                    <small class="be-muted" style="display:block;margin-top:6px">सदस्य: ${(c.members || []).length}</small>
-                  </div>`
-                )
-                .join("")}
-            </div>
-          </section>`
-        : "",
 
     gallerySection: (sec) =>
       activeGallery.length
         ? `<section class="be-stack-sm" data-home-sec="gallerySection">
             <div class="be-section-head">
-              <h2>${icon("sparkles", 20)} ${esc(sec.title || "सामुदायिक गैलरी")}</h2>
+              <h2>${icon("sparkles", 20)} ${esc(sec.title || "गैलरी झलक")}</h2>
               <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="gallery">पूरी गैलरी ›</button>
             </div>
             <div class="be-gal-grid">
@@ -198,6 +162,59 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
             </div>
           </section>`
         : "",
+
+    // Legacy sections — OFF by default for clean Home, toggleable anytime in Admin → Design
+    notices: (sec) =>
+      activeAnnouncements.length
+        ? `<section class="be-card be-notice-board" data-home-sec="notices">
+            <div class="be-row-between" style="margin-bottom:8px">
+              <h3 class="be-card__title" style="margin:0">${icon("bell", 18)} ${esc(sec.title || "ताज़ा घोषणाएँ")}</h3>
+            </div>
+            <div class="be-stack-sm">
+              ${activeAnnouncements.slice(0, 3).map((a) => `<div class="be-notice-item"><div><span class="be-chip be-chip--gold" style="font-size:10px">${esc(a.badge || "सूचना")}</span> <b>${esc(a.title)}</b><p class="be-hint">${esc(a.body)}</p></div></div>`).join("")}
+            </div>
+          </section>`
+        : "",
+
+    membershipBanner: () =>
+      !mem && u?.memberStatus !== "pending" && db.settings.membershipEnabled
+        ? `<button type="button" class="be-join-cta" data-home-sec="membershipBanner" data-act="join-membership">
+            <span class="be-join-cta__ic">★</span>
+            <span><b>JOIN FREE MEMBERSHIP</b><span>निःशुल्क सदस्यता लेकर तुरंत डिजिटल ID कार्ड प्राप्त करें!</span></span>
+          </button>`
+        : "",
+
+    listingsSection: (sec) =>
+      publishedListings.length
+        ? `<section class="be-stack-sm" data-home-sec="listingsSection">
+            <div class="be-section-head">
+              <h2>${icon("file", 20)} ${esc(sec.title || "प्रमुख सेवाएँ एवं लिस्टिंग्स")}</h2>
+              <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="listings">सभी देखें ›</button>
+            </div>
+            <div class="be-lst-grid">${publishedListings.slice(0, 4).map((l) => listingCardHtml(l)).join("")}</div>
+          </section>`
+        : "",
+
+    orgStats: (sec) => `
+      <section class="be-card be-card--warm" data-home-sec="orgStats">
+        <h3 class="be-card__title">${icon("globe", 18)} ${esc(sec.title || "अखिल भारतीय संगठन झलक")}</h3>
+        <div class="be-stats-grid">
+          <div class="be-stat"><b>${db.users.length}</b><span>कुल पंजीकृत</span></div>
+          <div class="be-stat"><b>${memberCount}</b><span>सक्रिय सदस्य</span></div>
+          <div class="be-stat"><b>${officerCount}</b><span>पदाधिकारी</span></div>
+          <div class="be-stat"><b>${publishedListings.length}</b><span>लाइव लिस्टिंग्स</span></div>
+          <div class="be-stat"><b>${stateCount}</b><span>जुड़े राज्य</span></div>
+        </div>
+      </section>
+    `,
+
+    committeesSection: (sec) =>
+      activeCommittees.length
+        ? `<section class="be-stack-sm" data-home-sec="committeesSection">
+            <div class="be-section-head"><h2>${icon("users", 20)} ${esc(sec.title || "प्रमुख समितियाँ")}</h2></div>
+            <div class="be-grid-2">${activeCommittees.map((c) => `<div class="be-card"><b>${esc(c.name)}</b><p class="be-hint">${esc(c.description || "")}</p></div>`).join("")}</div>
+          </section>`
+        : "",
   };
 
   const orderedSections = (db.homeSections || [])
@@ -206,24 +223,6 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
 
   return `
     <div class="be-stack" data-screen="home">
-      <div class="be-greet">
-        <div>
-          <div class="be-greet__hi">नमस्ते, ${esc((u?.name || "मित्र").split(" ")[0])} 🙏</div>
-          <div class="be-greet__loc">📍 ${esc(formatLocation(u?.location))}</div>
-        </div>
-        <div class="be-row">
-          ${
-            la
-              ? `<span class="be-chip be-chip--gold">★ ${esc(la.designation.split("(")[0].trim())}</span>`
-              : mem
-              ? `<span class="be-chip be-chip--green">✓ सदस्य · ${esc(u.memberNo)}</span>`
-              : u?.memberStatus === "pending"
-              ? `<span class="be-chip be-chip--saffron">सदस्यता लंबित</span>`
-              : `<span class="be-chip">सार्वजनिक सदस्य</span>`
-          }
-        </div>
-      </div>
-
       ${orderedSections.map((sec) => (sectionRenderers[sec.id] ? sectionRenderers[sec.id](sec) : "")).join("")}
     </div>
   `;
@@ -235,18 +234,19 @@ export function renderListings(params = {}) {
   const cat = String(params.category || "");
   const cats = (db.categories || []).filter((c) => c.active && (c.scope === "listing" || c.scope === "both"));
   const items = (db.listings || [])
-    .filter((l) => l.published && l.status === "approved")
-    .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.location}`.toLowerCase().includes(q)))
-    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    .filter((l) => l.published && l.status === "approved" && l.active !== false)
+    .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.authorDisplayName || ""}`.toLowerCase().includes(q)))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   return `
     <div class="be-stack" data-screen="listings">
       ${backBar("home", "होम पर वापस")}
       <div class="be-row-between">
-        <h2>${icon("file", 22)} सेवाएँ एवं लिस्टिंग्स (${items.length})</h2>
+        <h2>${icon("file", 22)} प्रकाशित लिस्टिंग्स (${items.length})</h2>
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई लिस्टिंग भेजें</button>
       </div>
       <form class="be-card be-grid-3" data-form="filter-listings">
-        <div class="be-field"><label>खोजें</label><input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक, स्थान या विवरण..." /></div>
+        <div class="be-field"><label>खोजें</label><input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक, नाम या विवरण..." /></div>
         <div class="be-field"><label>श्रेणी (Category)</label>
           <select name="category">
             <option value="">सभी श्रेणियाँ</option>
@@ -259,7 +259,7 @@ export function renderListings(params = {}) {
         </div>
       </form>
       <div class="be-lst-grid">
-        ${items.length ? items.map((l) => listingCardHtml(l)).join("") : `<div class="be-card"><p class="be-hint">इस खोज के लिए कोई सक्रिय लिस्टिंग उपलब्ध नहीं है।</p></div>`}
+        ${items.length ? items.map((l) => listingCardHtml(l)).join("") : `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग उपलब्ध नहीं है।</p></div>`}
       </div>
     </div>
   `;
@@ -445,97 +445,76 @@ export function renderPostDetail(params = {}, playingVideoId = "") {
   `;
 }
 
-export function renderCreatePost() {
+export function renderCreatePost(params = {}) {
   const u = currentUser();
   const db = getDb();
-  const cats = (db.categories || []).filter((c) => c.active && (c.scope === "post" || c.scope === "both"));
-  if (!canCreatePost(u)) {
-    return `
-      ${backBar("home", "होम पर वापस")}
-      <div class="be-card">
-        <div class="be-alert"><b>पदाधिकारी अधिकार आवश्यक</b><span>केवल स्वीकृत पदाधिकारी एवं प्रशासक ही नई पोस्ट या वीडियो प्रकाशित कर सकते हैं।</span></div>
-        <button type="button" class="be-btn be-btn--primary" style="margin-top:12px" data-act="nav" data-screen="lapply">पदाधिकारी आवेदन करें</button>
-      </div>`;
-  }
+  const activeTab = params.type === "video" ? "video" : "text";
+  const myListings = (db.listings || []).filter((l) => l.authorId === u?.id && l.sourceType === "user");
   return `
     <div class="be-stack" data-screen="create">
       ${backBar("home", "होम पर वापस")}
-      <div class="be-card">
-        <h2 class="be-card__title">${icon("plus", 20)} नई पोस्ट / वीडियो प्रकाशित करें</h2>
-        <form class="be-stack-sm" data-form="create-post">
-          <div class="be-grid-2">
-            <div class="be-field">
-              <label for="cp-kind">पोस्ट प्रकार</label>
-              <select id="cp-kind" name="kind">
-                <option value="post">सामान्य संदेश / गतिविधि</option>
-                <option value="announcement">आधिकारिक घोषणा</option>
-                <option value="video">YouTube / Facebook वीडियो</option>
-              </select>
-            </div>
-            <div class="be-field">
-              <label for="cp-cat">श्रेणी</label>
-              <select id="cp-cat" name="category">
-                <option value="">— सामान्य —</option>
-                ${cats.map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
-              </select>
-            </div>
-          </div>
+      <div class="be-card be-card--warm">
+        <h2 class="be-card__title">${icon("plus", 20)} नई लिस्टिंग सबमिट करें</h2>
+        <div class="be-alert be-alert--info" style="margin-bottom:12px">
+          <span>ℹ️ आप केवल <b>TEXT LISTING</b> या <b>VIDEO LINK LISTING (YouTube / Facebook)</b> भेज सकते हैं। सुरक्षा हेतु आपकी लिस्टिंग पहले <b>Admin Approval</b> में जाएगी और स्वीकृति के बाद ही Home Page पर दिखाई देगी।</span>
+        </div>
+
+        <div class="be-tabs" style="margin-bottom:14px">
+          <button type="button" class="be-tab ${activeTab === "text" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="text">📝 A. TEXT LISTING</button>
+          <button type="button" class="be-tab ${activeTab === "video" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="video">▶️ B. VIDEO LINK LISTING</button>
+        </div>
+
+        <form class="be-stack-sm" data-form="user-submit-listing">
+          <input type="hidden" name="listingType" value="${activeTab}" />
           <div class="be-field">
-            <label for="cp-title">शीर्षक (Title) *</label>
-            <input id="cp-title" name="title" placeholder="उदा. जिला कार्यकारिणी बैठक सम्पन्न" required maxlength="120" />
+            <label for="ul-title">शीर्षक (Heading) *</label>
+            <input id="ul-title" name="title" placeholder="${activeTab === "video" ? "वीडियो का शीर्षक लिखें..." : "अपनी लिस्टिंग का शीर्षक लिखें..."}" required maxlength="140" />
           </div>
+          ${
+            activeTab === "video"
+              ? `<div class="be-field">
+                  <label for="ul-video">YouTube या Facebook Video Link *</label>
+                  <input id="ul-video" name="videoUrl" type="url" placeholder="https://youtu.be/... या https://www.facebook.com/..." required />
+                  <small class="be-hint">वीडियो वेबसाइट के अंदर ही Play होगा (जहाँ Embed Playback समर्थित हो)।</small>
+                </div>`
+              : ""
+          }
           <div class="be-field">
-            <label for="cp-body">विवरण / संदेश *</label>
-            <textarea id="cp-body" name="body" placeholder="पूरा विवरण लिखें..." required></textarea>
-          </div>
-          <div class="be-field">
-            <label for="cp-video">YouTube या Facebook वीडियो लिंक (वैकल्पिक)</label>
-            <input id="cp-video" name="videoUrl" type="url" placeholder="https://youtu.be/... या https://www.facebook.com/..." />
-          </div>
-          <div class="be-field">
-            <label for="cp-img">फ़ोटो अपलोड करें</label>
-            <input id="cp-img" name="imageFile" type="file" accept="image/*" />
+            <label for="ul-desc">${activeTab === "video" ? "संक्षिप्त विवरण (Optional)" : "अपना संदेश / Text *"}</label>
+            <textarea id="ul-desc" name="description" placeholder="${activeTab === "video" ? "वीडियो के बारे में कुछ लिखें..." : "पूरा टेक्स्ट लिखें..."}" ${activeTab === "text" ? "required" : ""}></textarea>
           </div>
           <div class="be-row">
-            <button type="submit" class="be-btn be-btn--primary">${icon("check", 18)} प्रकाशित करें</button>
-            <button type="button" class="be-btn" data-act="nav" data-screen="mylist">मेरी पोस्ट्स देखें</button>
+            <button type="submit" class="be-btn be-btn--primary">${icon("check", 18)} Admin Approval के लिए सबमिट करें</button>
           </div>
         </form>
+      </div>
+
+      <div class="be-card">
+        <h3 class="be-card__title">${icon("file", 18)} मेरी सबमिट की गई लिस्टिंग्स (${myListings.length})</h3>
+        ${
+          myListings.length
+            ? myListings
+                .map(
+                  (l) => `<div class="be-row-between" style="padding:10px 0;border-bottom:1px solid var(--be-border)">
+                    <div>
+                      <b>${esc(l.title)}</b>
+                      <div class="be-row" style="gap:5px;margin-top:4px">
+                        <span class="be-chip">${esc(l.listingType === "video" ? "Video" : "Text")}</span>
+                        <span class="be-chip ${l.status === "approved" && l.published ? "be-chip--green" : l.status === "rejected" ? "be-chip--red" : "be-chip--saffron"}">
+                          ${l.status === "approved" && l.published ? "प्रकाशित (Live)" : l.status === "rejected" ? "अस्वीकृत" : "Admin Approval लंबित"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>`
+                )
+                .join("")
+            : `<p class="be-hint">आपने अभी तक कोई लिस्टिंग सबमिट नहीं की है।</p>`
+        }
       </div>
     </div>
   `;
 }
 
 export function renderMyList() {
-  const u = currentUser();
-  const mine = getDb().posts.filter((p) => p.authorId === u?.id);
-  return `
-    <div class="be-stack" data-screen="mylist">
-      ${backBar("home", "होम पर वापस")}
-      <div class="be-row-between">
-        <h2>${icon("file", 22)} मेरी पोस्ट्स (${mine.length})</h2>
-        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई पोस्ट</button>
-      </div>
-      ${
-        mine.length
-          ? mine
-              .map(
-                (p) => `
-              <div class="be-card">
-                <div class="be-row-between">
-                  <b>${esc(p.title)}</b>
-                  <span class="be-chip ${p.status === "published" ? "be-chip--green" : "be-chip--saffron"}">${esc(p.status)}</span>
-                </div>
-                <p class="be-hint" style="margin:6px 0">${esc(p.body.slice(0, 140))}${p.body.length > 140 ? "..." : ""}</p>
-                <div class="be-row">
-                  <button type="button" class="be-btn be-btn--sm" data-act="open-post" data-id="${esc(p.id)}">देखें</button>
-                  <button type="button" class="be-btn be-btn--sm be-btn--danger" data-act="delete-post" data-id="${esc(p.id)}">${icon("trash", 14)} हटाएँ</button>
-                </div>
-              </div>`
-              )
-              .join("")
-          : `<div class="be-card"><p class="be-hint">आपने अभी तक कोई पोस्ट नहीं बनाई है।</p></div>`
-      }
-    </div>
-  `;
+  return renderCreatePost({});
 }

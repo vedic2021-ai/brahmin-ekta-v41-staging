@@ -40,6 +40,8 @@ import {
   SEED_GALLERY,
   SEED_HOME_SECTIONS,
   SEED_MENU_ITEMS,
+  SEED_MAIN_OFFICE,
+  SEED_POLLS,
 } from "../data/seed.js";
 import { formatLocation } from "../data/india-locations.js";
 import {
@@ -437,7 +439,25 @@ export async function initStore() {
   if (!Array.isArray(db.announcements)) db.announcements = structuredClone(SEED_ANNOUNCEMENTS);
   if (!Array.isArray(db.gallery)) db.gallery = structuredClone(SEED_GALLERY);
   if (!Array.isArray(db.homeSections)) db.homeSections = structuredClone(SEED_HOME_SECTIONS);
+  for (const sec of SEED_HOME_SECTIONS) {
+    if (!db.homeSections.some((s) => s.id === sec.id)) db.homeSections.push(structuredClone(sec));
+  }
   if (!Array.isArray(db.menuItems)) db.menuItems = structuredClone(SEED_MENU_ITEMS);
+  if (!db.mainOffice || typeof db.mainOffice !== "object") db.mainOffice = structuredClone(SEED_MAIN_OFFICE);
+  if (!Array.isArray(db.polls)) db.polls = structuredClone(SEED_POLLS);
+  // Ensure every approved leaderApp has a contiguous order integer
+  const approvedApps = (db.leaderApps || []).filter((a) => a.status === "approved");
+  if (approvedApps.some((a) => typeof a.order !== "number")) {
+    approvedApps.forEach((a, i) => { a.order = i + 1; });
+  }
+  // Ensure every listing has v4.1.2 defaults (likes, comments, sourceType, listingType)
+  for (const l of db.listings || []) {
+    if (!Array.isArray(l.likes)) l.likes = [];
+    if (!Array.isArray(l.comments)) l.comments = [];
+    if (!l.listingType) l.listingType = l.videoUrl ? "video" : l.image ? "photo" : "text";
+    if (!l.sourceType) l.sourceType = "admin";
+    if (!l.aspectRatio) l.aspectRatio = "16:9";
+  }
   db.rolePerms = db.rolePerms || Object.fromEntries(
     Object.entries(ADMIN_ROLES).map(([k, v]) => [k, v.mods ? [...v.mods] : ["*"]])
   );
@@ -491,7 +511,8 @@ export function sanitizeHistoryParams(params = {}) {
   if (!params || typeof params !== "object") return {};
   const allow = [
     "postId", "code", "q", "state", "status", "role", "kind", "category",
-    "album", "level", "tab", "replyTo", "mobile", "userName",
+    "album", "level", "tab", "replyTo", "mobile", "userName", "type",
+    "mode", "sourceType", "mq", "preselectUserId", "editOfficerId", "displayName",
     "editBannerId", "editPostId", "editListingId", "editCatId",
     "editAnnId", "editGalId", "editComId", "editDesigId",
   ];
@@ -1682,42 +1703,481 @@ export function deleteNotification(id) {
   emit();
 }
 
+function syncPhotoListingToGallery(item) {
+  if (!item) return;
+  if (!Array.isArray(db.gallery)) db.gallery = [];
+  const existingIdx = db.gallery.findIndex((g) => g.linkedListingId === item.id);
+  const shouldShowInGallery =
+    item.listingType === "photo" &&
+    Boolean(item.image) &&
+    item.published &&
+    item.status === "approved";
+
+  if (shouldShowInGallery) {
+    const galItem = {
+      id: existingIdx >= 0 ? db.gallery[existingIdx].id : uid("gal"),
+      linkedListingId: item.id,
+      title: item.title || "फ़ोटो लिस्टिंग",
+      album: item.sourceType === "org" ? "संगठन प्रकाशन" : (item.category || "लिस्टिंग फ़ोटो"),
+      caption: item.description || "",
+      image: item.image,
+      aspectRatio: item.aspectRatio || "16:9",
+      active: true,
+      order: existingIdx >= 0 ? (db.gallery[existingIdx].order ?? 1) : 1,
+      createdAt: item.createdAt || Date.now(),
+    };
+    if (existingIdx >= 0) db.gallery[existingIdx] = galItem;
+    else db.gallery.unshift(galItem);
+  } else if (existingIdx >= 0) {
+    db.gallery.splice(existingIdx, 1);
+  }
+}
+
 export function addListing(data) {
+  const actor = currentUser();
+  const isAdminActor = canAccessAdmin(actor);
+  const sourceType = ["org", "admin", "behalf", "user"].includes(data.sourceType)
+    ? data.sourceType
+    : (isAdminActor ? "org" : "user");
+  const isDemo = false;
+  const listingType = ["text", "video", "photo"].includes(data.listingType)
+    ? data.listingType
+    : (data.videoUrl ? "video" : data.image ? "photo" : "text");
+  const aspectRatio = ["1:1", "16:9", "9:16"].includes(data.aspectRatio) ? data.aspectRatio : "16:9";
+
+  // Linked member for "behalf" mode only
+  const targetUser = sourceType === "behalf" && data.targetUserId ? userById(data.targetUserId) : null;
+  const authorDisplayName = String(
+    data.authorDisplayName ||
+      targetUser?.name ||
+      (sourceType === "org"
+        ? (db.settings?.appName || "ब्राह्मण एकता संगठन")
+        : sourceType === "admin"
+        ? (db.settings?.appName || "ब्राह्मण एकता कार्यालय")
+        : (actor?.name || "सदस्य"))
+  ).trim();
+  const targetLa = targetUser ? approvedLeaderApp(targetUser) : null;
+  const authorRole = sourceType === "org"
+    ? "संगठन की ओर से"
+    : sourceType === "behalf"
+    ? "Admin द्वारा प्रस्तुत"
+    : sourceType === "admin"
+    ? "आधिकारिक / Admin"
+    : (approvedLeaderApp(actor)?.designation?.split("(")[0]?.trim() || "सदस्य");
+
   const item = {
     id: uid("lst"),
     title: String(data.title || "").trim(),
-    category: String(data.category || "सामान्य").trim(),
+    category: String(data.category || (sourceType === "org" ? "संगठन प्रकाशन" : "सामान्य")).trim(),
     subcategory: String(data.subcategory || "").trim(),
     description: String(data.description || "").trim(),
     contact: String(data.contact || "").trim(),
-    location: String(data.location || "").trim(),
+    location: String(data.location || (targetUser ? formatLocation(targetUser.location) : "")).trim(),
     priceOrTag: String(data.priceOrTag || "").trim(),
-    image: data.image || "",
+    listingType,
+    aspectRatio,
+    image: listingType === "photo" || data.keepImage ? (data.image || "") : (data.image || ""),
+    videoUrl: String(data.videoUrl || "").trim(),
+    videoType: String(data.videoType || "").trim(),
     docUrl: String(data.docUrl || "").trim(),
     docLabel: String(data.docLabel || "").trim(),
-    status: data.status || "approved",
-    published: data.published !== false,
-    order: (db.listings?.length || 0) + 1,
+    sourceType,
+    isDemo,
+    authorId: sourceType === "behalf" ? (targetUser?.id || "") : (sourceType === "org" ? "" : (actor?.id || "")),
+    authorDisplayName,
+    authorRole,
+    createdByAdminId: isAdminActor ? (actor?.id || "") : "",
+    createdByAdminName: isAdminActor ? (actor?.name || "Admin") : "",
+    createdByAdminRole: isAdminActor ? (actor?.adminRole || "admin") : "",
+    status: data.status || (isAdminActor ? "approved" : "pending"),
+    published: isAdminActor ? (data.published !== false) : false,
+    active: data.active !== false,
+    likes: [],
+    comments: [],
+    order: 0,
     createdAt: Date.now(),
+    updatedAt: Date.now(),
   };
   db.listings.unshift(item);
+  db.listings.forEach((l, i) => { l.order = i + 1; });
+  syncPhotoListingToGallery(item);
   if (isCloudMode()) runCloud(fbPutDoc("listings", item.id, item));
-  addAudit("नई लिस्टिंग जोड़ी", item.title);
+  const auditTag = sourceType === "org"
+    ? `संगठन की ओर से लिस्टिंग (${authorDisplayName}): ${item.title}`
+    : sourceType === "behalf"
+    ? `सदस्य की ओर से लिस्टिंग (${authorDisplayName}): ${item.title}`
+    : `नई लिस्टिंग जोड़ी (${listingType})`;
+  addAudit(auditTag, item.title);
   emit();
   return item;
 }
+
+export function submitUserListing({ listingType = "text", title = "", description = "", videoUrl = "", videoType = "" }) {
+  const u = currentUser();
+  if (!u) throw new Error("लिस्टिंग जमा करने के लिए पहले लॉगिन करें।");
+  const safeType = listingType === "video" ? "video" : "text";
+  const cleanTitle = String(title || "").trim();
+  const cleanDesc = String(description || "").trim();
+  if (!cleanTitle) throw new Error("कृपया शीर्षक (Heading) अवश्य लिखें।");
+  if (!cleanDesc && safeType === "text") throw new Error("कृपया अपना संदेश / टेक्स्ट लिखें।");
+  if (safeType === "video" && !String(videoUrl || "").trim()) {
+    throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+  }
+  const la = approvedLeaderApp(u);
+  const item = {
+    id: uid("lst"),
+    title: cleanTitle,
+    category: safeType === "video" ? "वीडियो लिस्टिंग" : "सदस्य संदेश",
+    subcategory: "",
+    description: cleanDesc,
+    contact: "",
+    location: formatLocation(u.location),
+    priceOrTag: la ? "पदाधिकारी" : "सदस्य",
+    listingType: safeType,
+    aspectRatio: "16:9",
+    image: "",
+    videoUrl: safeType === "video" ? String(videoUrl).trim() : "",
+    videoType: safeType === "video" ? String(videoType || "") : "",
+    docUrl: "",
+    docLabel: "",
+    sourceType: "user",
+    isDemo: false,
+    authorId: u.id,
+    authorDisplayName: u.name,
+    authorRole: la ? la.designation.split("(")[0].trim() : "सदस्य",
+    createdByAdminId: "",
+    createdByAdminName: "",
+    createdByAdminRole: "",
+    // STRICT: User submissions NEVER go public directly — always require Admin Approval!
+    status: "pending",
+    published: false,
+    active: true,
+    likes: [],
+    comments: [],
+    order: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  db.listings.unshift(item);
+  db.listings.forEach((l, i) => { l.order = i + 1; });
+  if (isCloudMode()) runCloud(fbPutDoc("listings", item.id, item));
+  addNotification("लिस्टिंग समीक्षाधीन", `आपकी लिस्टिंग "${item.title}" प्राप्त हो गई है। Admin स्वीकृति के बाद Home Page पर प्रकाशित होगी।`, `user:${u.id}`, "info");
+  emit();
+  return item;
+}
+
 export function updateListing(id, patch) {
   const x = db.listings.find((z) => z.id === id);
   if (!x) return;
-  Object.assign(x, patch);
+  Object.assign(x, patch, { updatedAt: Date.now() });
+  syncPhotoListingToGallery(x);
   if (isCloudMode()) runCloud(fbPatchDoc("listings", id, patch));
   addAudit("लिस्टिंग अपडेट की", x.title || id);
   emit();
 }
+
 export function deleteListing(id) {
   db.listings = db.listings.filter((z) => z.id !== id);
+  db.gallery = (db.gallery || []).filter((g) => g.linkedListingId !== id);
   if (isCloudMode()) runCloud(fbDeleteDoc("listings", id));
   addAudit("लिस्टिंग हटाई", id);
+  emit();
+}
+
+export function toggleListingLike(id) {
+  const u = currentUser();
+  if (!u) return;
+  const x = (db.listings || []).find((z) => z.id === id);
+  if (!x) return;
+  if (!Array.isArray(x.likes)) x.likes = [];
+  const idx = x.likes.indexOf(u.id);
+  if (idx >= 0) x.likes.splice(idx, 1);
+  else x.likes.push(u.id);
+  if (isCloudMode()) runCloud(fbPatchDoc("listings", id, { likes: x.likes }));
+  emit();
+}
+
+export function addListingComment(id, text, parentId = "") {
+  const u = currentUser();
+  if (!u) throw new Error("कमेंट करने के लिए पहले लॉगिन करें।");
+  const clean = String(text || "").trim();
+  if (!clean) throw new Error("कृपया टिप्पणी लिखें।");
+  const x = (db.listings || []).find((z) => z.id === id);
+  if (!x) throw new Error("लिस्टिंग नहीं मिली।");
+  if (!Array.isArray(x.comments)) x.comments = [];
+  const c = {
+    id: uid("lc"),
+    userId: u.id,
+    name: u.name,
+    text: clean,
+    parentId: parentId || "",
+    createdAt: Date.now(),
+  };
+  x.comments.push(c);
+  if (isCloudMode()) runCloud(fbPatchDoc("listings", id, { comments: x.comments }));
+  emit();
+  return c;
+}
+
+// ============================================================================
+// v4.1.2 — MAIN OFFICE LISTING
+// ============================================================================
+export function saveMainOffice(patch) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin मुख्य कार्यालय लिस्टिंग अपडेट कर सकते हैं।");
+  db.mainOffice = {
+    ...(db.mainOffice || structuredClone(SEED_MAIN_OFFICE)),
+    ...patch,
+    updatedAt: Date.now(),
+  };
+  addAudit("Main Office Listing अपडेट की", db.mainOffice.title || "Main Office");
+  emit();
+  return db.mainOffice;
+}
+
+export function toggleMainOffice(key = "published") {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) return;
+  db.mainOffice = db.mainOffice || structuredClone(SEED_MAIN_OFFICE);
+  db.mainOffice[key] = !db.mainOffice[key];
+  db.mainOffice.updatedAt = Date.now();
+  addAudit(`Main Office Listing ${key} बदला`, String(db.mainOffice[key]));
+  emit();
+}
+
+// ============================================================================
+// v4.1.2 — ELECTION / POLL MANAGEMENT
+// ============================================================================
+export function addPoll({ heading, subject, question, durationHours = 24, customEndAt = 0, showResults = true, options = [] }) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin चुनाव/पोल बना सकते हैं।");
+  if (!String(heading || "").trim()) throw new Error("कृपया चुनाव/पोल की हेडिंग लिखें।");
+  const cleanOpts = (options || [])
+    .map((o, idx) => ({
+      id: o.id || uid("opt"),
+      name: String(o.name || "").trim(),
+      photo: o.photo || "",
+      votes: Number(o.votes || 0),
+      order: idx + 1,
+    }))
+    .filter((o) => o.name);
+  if (cleanOpts.length < 2) throw new Error("कृपया कम से कम 2 उम्मीदवार या विकल्प जोड़ें।");
+
+  const hrs = Math.max(1, Number(durationHours || 24));
+  const endAt = customEndAt && customEndAt > Date.now() ? customEndAt : Date.now() + hrs * 3600000;
+  const poll = {
+    id: uid("pol"),
+    heading: String(heading).trim(),
+    subject: String(subject || "").trim(),
+    question: String(question || "").trim(),
+    options: cleanOpts,
+    voters: {}, // { userId: optionId }
+    status: "active", // active | closed
+    published: true,
+    showResults: Boolean(showResults),
+    durationHours: hrs,
+    startAt: Date.now(),
+    endAt,
+    createdAt: Date.now(),
+    createdBy: actor?.name || "Admin",
+  };
+  if (!Array.isArray(db.polls)) db.polls = [];
+  db.polls.unshift(poll);
+  addAudit("नया Election/Poll बनाया", poll.heading);
+  emit();
+  return poll;
+}
+
+export function updatePoll(id, patch) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) return;
+  const p = (db.polls || []).find((z) => z.id === id);
+  if (!p) return;
+  Object.assign(p, patch);
+  addAudit("Election/Poll अपडेट किया", p.heading || id);
+  emit();
+}
+
+export function deletePoll(id) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) return;
+  db.polls = (db.polls || []).filter((z) => z.id !== id);
+  addAudit("Election/Poll हटाया", id);
+  emit();
+}
+
+export function togglePollStatus(id) {
+  const p = (db.polls || []).find((z) => z.id === id);
+  if (!p) return;
+  p.status = p.status === "active" ? "closed" : "active";
+  if (p.status === "active" && p.endAt < Date.now()) {
+    p.endAt = Date.now() + Math.max(1, Number(p.durationHours || 24)) * 3600000;
+  }
+  addAudit(`Poll स्थिति → ${p.status}`, p.heading);
+  emit();
+}
+
+export function togglePollResults(id) {
+  const p = (db.polls || []).find((z) => z.id === id);
+  if (!p) return;
+  p.showResults = !p.showResults;
+  addAudit(`Poll परिणाम दृश्य → ${p.showResults ? "ON" : "OFF"}`, p.heading);
+  emit();
+}
+
+export function castPollVote(pollId, optionId) {
+  const u = currentUser();
+  if (!u) throw new Error("मतदान करने के लिए पहले लॉगिन करें।");
+  const p = (db.polls || []).find((z) => z.id === pollId);
+  if (!p) throw new Error("यह पोल उपलब्ध नहीं है।");
+  if (!p.published || p.status !== "active" || (p.endAt && Date.now() > p.endAt)) {
+    throw new Error("इस पोल का मतदान समय समाप्त हो चुका है या यह बंद है।");
+  }
+  if (!p.voters) p.voters = {};
+  if (p.voters[u.id]) throw new Error("आप इस पोल में पहले ही मतदान कर चुके हैं।");
+  const opt = (p.options || []).find((o) => o.id === optionId);
+  if (!opt) throw new Error("अमान्य विकल्प।");
+  opt.votes = (opt.votes || 0) + 1;
+  p.voters[u.id] = optionId;
+  emit();
+  return p;
+}
+
+// ============================================================================
+// v4.1.2 — DIRECT MEMBER → OFFICER APPOINTMENT, PHOTO & MOVE UP/DOWN FIX
+// ============================================================================
+function normalizeOfficerOrders() {
+  const approved = (db.leaderApps || [])
+    .filter((a) => a.status === "approved")
+    .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
+  approved.forEach((a, i) => { a.order = i + 1; });
+}
+
+export function adminAppointOfficer({ userId, designation, level = "District", bio = "", photo = "", area = "" }) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin पदाधिकारी नियुक्त कर सकते हैं।");
+  const u = userById(userId);
+  if (!u) throw new Error("सदस्य नहीं मिला।");
+  const cleanDesig = String(designation || "").trim();
+  if (!cleanDesig) throw new Error("कृपया पदनाम (Designation) चुनें।");
+
+  // Ensure user is also an approved member so their ID Card updates cleanly!
+  if (!u.isMember || u.memberStatus !== "approved") {
+    u.isMember = true;
+    u.memberStatus = "approved";
+    u.memberNo = u.memberNo || `BE-IND-${String((db.nextMemberSeq = Math.max(db.nextMemberSeq || 1, db.users.length + 1)) && db.nextMemberSeq++).padStart(4, "0")}`;
+    u.memberSince = u.memberSince || new Date().toLocaleDateString("en-IN");
+  }
+  if (u.role !== "admin") u.role = "officer";
+  if (photo) u.photo = photo;
+
+  let existing = (db.leaderApps || []).find((a) => a.userId === u.id);
+  const officerNo = existing?.officerNo || u.officerNo || `BE-OFF-${(u.location?.state || "IN").slice(0, 2).toUpperCase()}-${String(db.nextOfficerSeq++).padStart(4, "0")}`;
+  u.officerNo = officerNo;
+  const resolvedArea = String(area || formatLocation(u.location)).trim();
+
+  if (existing) {
+    existing.userName = u.name;
+    existing.mobile = u.mobile;
+    existing.designation = cleanDesig;
+    existing.level = level || existing.level || "District";
+    existing.location = u.location;
+    existing.area = resolvedArea;
+    existing.bio = String(bio !== undefined ? bio : (existing.bio || "")).trim();
+    existing.photo = photo || existing.photo || u.photo || "";
+    existing.status = "approved";
+    existing.officerNo = officerNo;
+    existing.approvedAt = existing.approvedAt || Date.now();
+    if (typeof existing.order !== "number") existing.order = 999;
+  } else {
+    existing = {
+      id: uid("la"),
+      userId: u.id,
+      userName: u.name,
+      mobile: u.mobile,
+      designation: cleanDesig,
+      level: level || "District",
+      location: u.location,
+      area: resolvedArea,
+      bio: String(bio || "").trim(),
+      photo: photo || u.photo || "",
+      status: "approved",
+      officerNo,
+      adminNote: "",
+      order: 999,
+      createdAt: Date.now(),
+      approvedAt: Date.now(),
+    };
+    db.leaderApps.push(existing);
+  }
+  normalizeOfficerOrders();
+  addAudit("पदाधिकारी नियुक्त किया गया (ID Card स्वतः अपडेट)", `${u.name} → ${cleanDesig}`);
+  addNotification("पदाधिकारी नियुक्ति 🎉", `बधाई ${u.name}! आपको ${cleanDesig} नियुक्त किया गया है। आपका डिजिटल ID कार्ड स्वतः अपडेट हो गया है।`, `user:${u.id}`, "success");
+  emit();
+  return existing;
+}
+
+export function adminUpdateOfficer(appId, patch) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin पदाधिकारी विवरण बदल सकते हैं।");
+  const app = (db.leaderApps || []).find((a) => a.id === appId);
+  if (!app) throw new Error("पदाधिकारी रिकॉर्ड नहीं मिला।");
+  Object.assign(app, patch);
+  const u = userById(app.userId);
+  if (u) {
+    if (patch.userName) u.name = String(patch.userName).trim();
+    if (patch.photo) u.photo = patch.photo;
+  }
+  addAudit("पदाधिकारी प्रोफ़ाइल अपडेट की", `${app.userName} (${app.designation})`);
+  emit();
+}
+
+export function moveOfficerOrder(appId, dir = -1) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) return;
+  normalizeOfficerOrders();
+  const approved = (db.leaderApps || [])
+    .filter((a) => a.status === "approved")
+    .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
+  const idx = approved.findIndex((a) => a.id === appId);
+  const swap = idx + Number(dir);
+  if (idx < 0 || swap < 0 || swap >= approved.length) return;
+  const temp = approved[idx].order;
+  approved[idx].order = approved[swap].order;
+  approved[swap].order = temp;
+  normalizeOfficerOrders();
+  addAudit(`पदाधिकारी क्रम बदला (${dir < 0 ? "ऊपर" : "नीचे"})`, approved[swap]?.userName || appId);
+  emit();
+}
+
+export function removeOfficer(appId) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) return;
+  const app = (db.leaderApps || []).find((a) => a.id === appId);
+  if (!app) return;
+  app.status = "revoked";
+  const u = userById(app.userId);
+  if (u && u.role === "officer") u.role = "member";
+  normalizeOfficerOrders();
+  addAudit("पदाधिकारी पद हटाया गया (ID Card पुनः सदस्य)", `${app.userName} (${app.designation})`);
+  emit();
+}
+
+export function saveContactSettings({ officeAddress, helplinePhone, supportWhatsApp, supportEmail }) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin संपर्क जानकारी बदल सकते हैं।");
+  db.settings.officeAddress = String(officeAddress || "").trim();
+  db.settings.helplinePhone = String(helplinePhone || "").trim();
+  db.settings.supportWhatsApp = String(supportWhatsApp || "").replace(/\D/g, "");
+  db.settings.supportEmail = String(supportEmail || "").trim();
+  db.orgProfile = {
+    ...(db.orgProfile || {}),
+    address: db.settings.officeAddress,
+    phone: db.settings.helplinePhone,
+    email: db.settings.supportEmail,
+  };
+  syncPublicSettings();
+  addAudit("Address व Contact Settings अपडेट", db.settings.officeAddress || "Updated");
   emit();
 }
 

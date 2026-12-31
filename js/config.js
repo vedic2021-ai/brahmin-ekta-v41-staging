@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  VERSION: "4.1.1",
+  VERSION: "4.1.2",
   ENV: "production",
   OFFICIAL_DOMAIN: "https://vedic2021-ai.github.io/brahmin-ekta",
   PLANNED_CUSTOM_DOMAIN: "https://brahminekta.in",

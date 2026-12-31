@@ -16,10 +16,17 @@ import {
 } from "../services/store.js";
 
 export function renderProfile() {
+  const db = getDb();
+  const s = db.settings || {};
+  const org = db.orgProfile || {};
   const u = currentUser();
   const mem = isMember(u);
   const la = approvedLeaderApp(u);
-  const isAdm = canAccessAdmin(u);
+  const waNum = String(s.supportWhatsApp || "").replace(/\D/g, "");
+  const waHref = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent("🙏 नमस्ते, मुझे ब्राह्मण एकता ऐप के संबंध में सहायता चाहिए।")}` : "";
+  const officeAddress = s.officeAddress || org.address || "";
+  const officePhone = s.helplinePhone || org.phone || "";
+  const officeEmail = s.supportEmail || org.email || "";
 
   return `
     <div class="be-stack" data-screen="profile">
@@ -27,67 +34,69 @@ export function renderProfile() {
       <div class="be-card be-card--warm">
         <div class="be-row" style="gap:14px">
           ${avatarHtml(u, true)}
-          <div style="flex:1;min-width:200px">
+          <div style="flex:1;min-width:190px">
             <h2 style="color:#4A0B13">${esc(u?.name)}</h2>
-            <p class="be-hint">📞 +91 ${esc(u?.mobile)}${u?.gotra ? ` · गोत्र: ${esc(u.gotra)}` : ""}${u?.bloodGroup ? ` · रक्त: ${esc(u.bloodGroup)}` : ""}</p>
+            <p class="be-hint">📞 +91 ${esc(u?.mobile)}${u?.gotra ? ` · गोत्र: ${esc(u.gotra)}` : ""}</p>
             <p class="be-hint">📍 ${esc(formatLocation(u?.location))}</p>
-            ${u?.bio ? `<p style="font-size:13px;margin-top:6px">${esc(u.bio)}</p>` : ""}
             <div class="be-row" style="margin-top:8px">
-              ${mem ? `<span class="be-chip be-chip--green">✓ सदस्य: ${esc(u.memberNo)}</span>` : `<span class="be-chip">सार्वजनिक उपयोगकर्ता</span>`}
-              ${la ? `<span class="be-chip be-chip--gold">★ ${esc(la.designation.split("(")[0])}</span>` : ""}
-              ${u?.status === "active" ? `<span class="be-chip be-chip--green">Active</span>` : `<span class="be-chip be-chip--red">${esc(u?.status)}</span>`}
+              ${
+                la
+                  ? `<span class="be-chip be-chip--gold">★ पदाधिकारी: ${esc(la.designation.split("(")[0].trim())}</span>`
+                  : mem
+                  ? `<span class="be-chip be-chip--green">✓ सदस्य · ${esc(u.memberNo)}</span>`
+                  : `<span class="be-chip">सदस्य</span>`
+              }
             </div>
           </div>
         </div>
       </div>
 
-      <div class="be-grid-2">
-        <div class="be-tile-list">
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="membership">
-            <span class="be-menu-tile__ic">${icon("star", 18)}</span>
-            <span class="be-menu-tile__txt"><b>मेरी सदस्यता</b><small>${mem ? `सक्रिय (${u.memberNo})` : "निःशुल्क सदस्यता लें"}</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="idcard">
-            <span class="be-menu-tile__ic">${icon("id", 18)}</span>
-            <span class="be-menu-tile__txt"><b>डिजिटल QR ID कार्ड</b><small>PNG / PDF डाउनलोड</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="officercard">
-            <span class="be-menu-tile__ic">${icon("award", 18)}</span>
-            <span class="be-menu-tile__txt"><b>पदाधिकारी ID कार्ड</b><small>${la ? "सत्यापित कार्ड देखें" : "स्वीकृत पदाधिकारियों हेतु"}</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="appointment">
-            <span class="be-menu-tile__ic">${icon("file", 18)}</span>
-            <span class="be-menu-tile__txt"><b>नियुक्ति पत्र</b><small>PDF / इमेज डाउनलोड</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="lapply">
-            <span class="be-menu-tile__ic">${icon("users", 18)}</span>
-            <span class="be-menu-tile__txt"><b>पदाधिकारी आवेदन</b><small>अपने क्षेत्र का नेतृत्व करें</small></span>
-          </button>
-        </div>
+      <div class="be-tile-list">
+        <button type="button" class="be-menu-tile" data-act="nav" data-screen="editprofile">
+          <span class="be-menu-tile__ic">${icon("edit", 18)}</span>
+          <span class="be-menu-tile__txt"><b>Edit Profile (प्रोफ़ाइल व फ़ोटो बदलें)</b><small>नाम, जानकारी और Profile Photo Upload/Change</small></span>
+        </button>
 
-        <div class="be-tile-list">
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="editprofile">
-            <span class="be-menu-tile__ic">${icon("edit", 18)}</span>
-            <span class="be-menu-tile__txt"><b>प्रोफ़ाइल संपादित करें</b><small>नाम, फ़ोटो, गोत्र व पता</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="account">
-            <span class="be-menu-tile__ic">${icon("lock", 18)}</span>
-            <span class="be-menu-tile__txt"><b>खाता एवं सुरक्षा</b><small>PIN बदलें व सेशन विवरण</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="reports">
-            <span class="be-menu-tile__ic">${icon("flag", 18)}</span>
-            <span class="be-menu-tile__txt"><b>शिकायत / सुझाव</b><small>मेरी रिपोर्ट्स व स्थिति</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="help">
-            <span class="be-menu-tile__ic">${icon("help", 18)}</span>
-            <span class="be-menu-tile__txt"><b>सहायता एवं WhatsApp</b><small>FAQ व सीधा संपर्क</small></span>
-          </button>
-          <button type="button" class="be-menu-tile" data-act="nav" data-screen="settings">
-            <span class="be-menu-tile__ic">${icon("settings", 18)}</span>
-            <span class="be-menu-tile__txt"><b>ऐप सेटिंग्स व PWA</b><small>इंस्टॉल स्टेटस व कैश</small></span>
-          </button>
-        </div>
+        <button type="button" class="be-menu-tile" data-act="nav" data-screen="idcard">
+          <span class="be-menu-tile__ic">${icon("id", 18)}</span>
+          <span class="be-menu-tile__txt"><b>Membership ID Card</b><small>${la ? `पदाधिकारी: ${la.designation.split("(")[0].trim()}` : mem ? `सदस्य ID: ${u.memberNo}` : "अपना डिजिटल ID Card देखें"}</small></span>
+        </button>
+
+        <button type="button" class="be-menu-tile" data-act="nav" data-screen="lapply">
+          <span class="be-menu-tile__ic">${icon("award", 18)}</span>
+          <span class="be-menu-tile__txt"><b>Apply for Post (पद के लिए आवेदन)</b><small>संगठन में किसी पद हेतु आवेदन करें</small></span>
+        </button>
+
+        ${
+          waHref
+            ? `<a class="be-menu-tile" href="${esc(waHref)}" target="_blank" rel="noopener" style="text-decoration:none">
+                <span class="be-menu-tile__ic" style="background:#E3F7EC;color:#147A46">${icon("phone", 18)}</span>
+                <span class="be-menu-tile__txt"><b>WhatsApp Support</b><small>सीधे WhatsApp पर सहायता लें</small></span>
+              </a>`
+            : `<button type="button" class="be-menu-tile" data-act="nav" data-screen="help">
+                <span class="be-menu-tile__ic">${icon("phone", 18)}</span>
+                <span class="be-menu-tile__txt"><b>WhatsApp Support</b><small>सहायता केंद्र खोलें</small></span>
+              </button>`
+        }
+
+        <button type="button" class="be-menu-tile" data-act="nav" data-screen="upin">
+          <span class="be-menu-tile__ic">${icon("lock", 18)}</span>
+          <span class="be-menu-tile__txt"><b>PIN Settings (लॉगिन PIN बदलें)</b><small>अपना सुरक्षा PIN अपडेट करें</small></span>
+        </button>
       </div>
+
+      ${
+        officeAddress || officePhone || officeEmail
+          ? `<section class="be-card be-profile-office" data-profile-office="true">
+              <h3 class="be-card__title">${icon("globe", 18)} Office Address एवं Contact Information</h3>
+              <div class="be-stack-sm" style="font-size:13.5px">
+                ${officeAddress ? `<div>📍 <b>पता:</b> ${esc(officeAddress)}</div>` : ""}
+                ${officePhone ? `<div>📞 <b>फ़ोन:</b> <a href="tel:${esc(officePhone.replace(/[^+\d]/g, ""))}" style="color:#6B141E;font-weight:700">${esc(officePhone)}</a></div>` : ""}
+                ${officeEmail ? `<div>✉️ <b>संपर्क:</b> ${esc(officeEmail)}</div>` : ""}
+              </div>
+            </section>`
+          : ""
+      }
 
       <button type="button" class="be-btn be-btn--danger" data-act="logout">${icon("logout", 18)} लॉगआउट करें</button>
     </div>

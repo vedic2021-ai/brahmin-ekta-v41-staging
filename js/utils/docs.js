@@ -156,7 +156,7 @@ export async function renderIdCardCanvas(canvas, user, { isOfficer = false, lead
   ctx.fillStyle = isOfficer ? "#3A060C" : "#FFFFFF";
   ctx.font = 'bold 17px "Noto Sans Devanagari", sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText(isOfficer ? "पदाधिकारी परिचय पत्र" : "सदस्यता परिचय पत्र", W - 143, 47);
+  ctx.fillText(isOfficer ? "पदाधिकारी परिचय पत्र" : "सदस्य परिचय पत्र", W - 143, 47);
 
   // Member Photo
   drawAvatarCircle(ctx, photo, user?.name, 128, 272, 76);
@@ -166,9 +166,9 @@ export async function renderIdCardCanvas(canvas, user, { isOfficer = false, lead
   ctx.fillStyle = isOfficer ? "#6B141E" : "#147A46";
   ctx.fill();
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = 'bold 14px "Noto Sans Devanagari", sans-serif';
+  ctx.font = 'bold 15px "Noto Sans Devanagari", sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText(isOfficer ? "VERIFIED OFFICER" : "VERIFIED MEMBER", 128, 374);
+  ctx.fillText(isOfficer ? "पदाधिकारी" : "सदस्य", 128, 374);
 
   // Info section
   ctx.textAlign = "left";
@@ -180,11 +180,11 @@ export async function renderIdCardCanvas(canvas, user, { isOfficer = false, lead
   if (isOfficer && leaderApp?.designation) {
     ctx.fillStyle = "#C24E06";
     ctx.font = 'bold 21px "Noto Sans Devanagari", sans-serif';
-    ctx.fillText(`पद: ${leaderApp.designation} (${leaderApp.level || "District"})`, tx, 226);
+    ctx.fillText(`पदाधिकारी · ${leaderApp.designation}`, tx, 226);
   } else {
     ctx.fillStyle = "#147A46";
     ctx.font = 'bold 19px "Noto Sans Devanagari", sans-serif';
-    ctx.fillText("सक्रिय आजीवन निःशुल्क सदस्य", tx, 226);
+    ctx.fillText("सदस्य (सामान्य निःशुल्क सदस्यता)", tx, 226);
   }
 
   const cardId = isOfficer ? (leaderApp?.officerNo || user?.officerNo || `BE-OFF-${user?.id?.slice(-5)?.toUpperCase()}`) : (user?.memberNo || "BE-IND-PENDING");

@@ -21,38 +21,37 @@ import {
   SPARK_QUOTA_LIMITS,
 } from "../services/store.js";
 import { APP_CONFIG } from "../config.js";
+import {
+  modDesign,
+  modMainOffice,
+  modListingV2,
+  modOfficersV2,
+  modPolls,
+  modContact,
+  modMoreModules,
+} from "./v412-modules.js";
 
 const QUICK_JUMP_MODS = [
   ["dashboard", "🏠 डैशबोर्ड"],
-  ["banners", "🖼️ बैनर"],
-  ["posts", "📝 पोस्ट"],
-  ["listing", "📋 लिस्टिंग"],
-  ["branding", "🎨 लोगो"],
-  ["users", "👥 सदस्य"],
-  ["content", "📢 नोटिस"],
-  ["notify", "🔔 सूचनाएँ"],
-  ["categories", "🗂️ श्रेणियाँ"],
-  ["homesections", "🧩 होम सेक्शन"],
-  ["org", "🏛️ संगठन"],
-  ["designations", "🏅 पदनाम"],
-  ["gallery", "🖼️ गैलरी"],
-  ["security", "🔐 सुरक्षा"],
-  ["backup", "💾 बैकअप"],
+  ["design", "🎨 Header & Design"],
+  ["mainoffice", "🏢 Main Office"],
+  ["listing", "📋 Listings"],
+  ["users", "👥 Members"],
+  ["officers", "🏅 पदाधिकारी"],
+  ["polls", "🗳️ Election / Poll"],
+  ["contact", "📍 Address/Contact"],
+  ["more", "⚙️ अधिक"],
 ];
 
 const QUICK_ACTION_TILES = [
-  ["banners", "🖼️", "बैनर प्रबंधन", "+ नया बैनर · Edit · ON/OFF · Delete", "linear-gradient(135deg,#6D28D9,#8B5CF6)"],
-  ["posts", "📝", "नई पोस्ट / वीडियो", "बनाएँ · Edit · Feature · Publish", "linear-gradient(135deg,#0B69A3,#0284C7)"],
-  ["listing", "📋", "लिस्टिंग्स प्रबंधन", "+ जोड़ें · Approve · Reject · Delete", "linear-gradient(135deg,#C24E06,#E86A17)"],
-  ["branding", "🎨", "लोगो व ब्रांडिंग", "लोगो बदलें · नाम · टैगलाइन · फ़ुटर", "linear-gradient(135deg,#6B141E,#9F1239)"],
-  ["users", "👥", "सदस्य जोड़ें / बदलें", "+ नया सदस्य · खोज · Edit · Block", "linear-gradient(135deg,#147A46,#16A34A)"],
-  ["content", "📢", "नोटिस / घोषणा", "आधिकारिक नोटिस Add · Edit · Delete", "linear-gradient(135deg,#B45309,#D97706)"],
-  ["notify", "🔔", "ब्रॉडकास्ट सूचनाएँ", "सभी या राज्यवार सूचना भेजें", "linear-gradient(135deg,#0F766E,#14B8A6)"],
-  ["categories", "🗂️", "श्रेणियाँ व उप-श्रेणी", "लिस्टिंग/पोस्ट Categories प्रबंधन", "linear-gradient(135deg,#4338CA,#6366F1)"],
-  ["homesections", "🧩", "होम पेज सेक्शन", "9 सेक्शन ON/OFF · क्रम ▲/▼ · मेनू", "linear-gradient(135deg,#7E22CE,#A855F7)"],
-  ["org", "🏛️", "संगठन व समितियाँ", "प्रोफ़ाइल · समिति · सदस्य आवंटन", "linear-gradient(135deg,#4A0B13,#7F1D1D)"],
-  ["designations", "🏅", "पदनाम प्रबंधन", "नया पद जोड़ें · क्रम · ON/OFF", "linear-gradient(135deg,#A16207,#CA8A04)"],
-  ["gallery", "🖼️", "गैलरी व मीडिया", "फ़ोटो अपलोड · एल्बम · Delete", "linear-gradient(135deg,#BE185D,#DB2777)"],
+  ["design", "🎨", "HEADER, BRANDING & DESIGN", "Logo · Name · Home/Side Banner · Scrolling · Footer · ON/OFF", "linear-gradient(135deg,#6B141E,#9F1239)"],
+  ["mainoffice", "🏢", "ADMIN MAIN OFFICE LISTING", "मुख्य कार्यालय संदेश · Photo · Video · हमेशा Top पर", "linear-gradient(135deg,#B45309,#D97706)"],
+  ["listing", "📋", "ADMIN LISTING MANAGEMENT", "Text · Video · Photo (1:1/16:9/9:16) · Organization · Approval", "linear-gradient(135deg,#C24E06,#E86A17)"],
+  ["users", "👥", "MEMBERS MANAGEMENT", "सूची · Name/Mobile Search · Add · Edit · पद दें (ID Auto-Update)", "linear-gradient(135deg,#147A46,#16A34A)"],
+  ["officers", "🏅", "पदाधिकारी MANAGEMENT", "Member Search · Appoint · Photo · Move ▲/▼ Fix", "linear-gradient(135deg,#A16207,#CA8A04)"],
+  ["polls", "🗳️", "ELECTION / POLL MANAGEMENT", "Heading · Candidates · Photos · Duration · Results", "linear-gradient(135deg,#6D28D9,#8B5CF6)"],
+  ["contact", "📍", "ADDRESS एवं CONTACT SETTINGS", "Office Address · Phone · WhatsApp (केवल Profile Page पर)", "linear-gradient(135deg,#0B69A3,#0284C7)"],
+  ["more", "⚙️", "अधिक सेटिंग्स (सभी मॉड्यूल)", "Notifications · Categories · Gallery · Security · Audit · Backup", "linear-gradient(135deg,#334155,#475569)"],
 ];
 
 function adminModuleHead(title, previewScreen = "", previewLabel = "User Panel में देखें ↗") {
@@ -97,8 +96,8 @@ function orderBtns(coll, id) {
 export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, params = {} } = {}) {
   const u = currentUser();
   const allowedMods = ADMIN_MODULES_META.filter((m) => hasAdminMod(u, m.id));
-  const current = allowedMods.some((m) => m.id === activeMod) ? activeMod : (allowedMods[0]?.id || "dashboard");
-  const quickChips = QUICK_JUMP_MODS.filter(([id]) => allowedMods.some((m) => m.id === id));
+  const current = activeMod === "more" || allowedMods.some((m) => m.id === activeMod) ? activeMod : (allowedMods[0]?.id || "dashboard");
+  const quickChips = QUICK_JUMP_MODS.filter(([id]) => id === "more" || allowedMods.some((m) => m.id === id));
 
   const groups = {};
   for (const m of allowedMods) {
@@ -111,11 +110,11 @@ export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, 
       <div class="be-row-between be-admin-topbar" style="grid-column:1/-1">
         <div class="be-row">
           <button type="button" class="be-btn be-btn--maroon be-btn--sm be-admin-menu-toggle" data-act="toggle-admin-drawer">
-            ${icon("menu", 16)} सभी ${allowedMods.length}
+            ${icon("menu", 16)} मेनू
           </button>
           <div>
             <b style="color:#FFD966;font-size:17px">🛡️ BRAHMIN EKTA Admin Control Center</b>
-            <div class="be-hint" style="color:rgba(255,238,200,.88)">${esc(u?.name)} · रोल: <b>${esc(ADMIN_ROLES[u?.adminRole]?.label || u?.adminRole)}</b> · सभी ${allowedMods.length} मॉड्यूल</div>
+            <div class="be-hint" style="color:rgba(255,238,200,.88)">${esc(u?.name)} · <b>${esc(ADMIN_ROLES[u?.adminRole]?.label || u?.adminRole)}</b> · स्वच्छ व सरल प्रबंधन</div>
           </div>
         </div>
         <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="go-users-site">${icon("home", 14)} User Website देखें</button>
@@ -130,12 +129,11 @@ export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, 
             </button>`;
           })
           .join("")}
-        <button type="button" class="be-adm-chip be-adm-chip--all" data-act="toggle-admin-drawer">☰ सभी ${allowedMods.length}</button>
       </nav>
 
       <aside class="be-admin-side ${drawerOpen ? "is-open" : ""}" aria-label="Admin Navigation">
         <div class="be-admin-side__title">
-          <b>⚙️ सभी नियंत्रण (${allowedMods.length})</b>
+          <b>⚙️ नियंत्रण पैनल</b>
           <span class="be-chip be-chip--gold" style="font-size:10px">${esc((u?.adminRole || "ADMIN").toUpperCase())}</span>
         </div>
         ${Object.entries(groups)
@@ -168,6 +166,13 @@ function renderAdminModule(mod, params) {
   const db = getDb();
   switch (mod) {
     case "dashboard": return modDashboard(db);
+    case "design": return modDesign(db, params);
+    case "mainoffice": return modMainOffice(db, params);
+    case "listing": return modListingV2(db, params);
+    case "officers": return modOfficersV2(db, params);
+    case "polls": return modPolls(db, params);
+    case "contact": return modContact(db, params);
+    case "more": return modMoreModules();
     case "analytics": return modAnalytics(db);
     case "users": return modUsers(db, params);
     case "membership": return modMembership(db);
@@ -175,13 +180,11 @@ function renderAdminModule(mod, params) {
     case "idcards": return modIdCards(db);
     case "org": return modOrg(db, params);
     case "leaders": return modLeaders(db, params);
-    case "officers": return modOfficers(db);
     case "leaderreq": return modLeaderRequests(db);
     case "designations": return modDesignations(db, params);
     case "hierarchy": return modHierarchy(db);
     case "banners": return modBanners(db, params);
     case "posts": return modPosts(db, params);
-    case "listing": return modListing(db, params);
     case "categories": return modCategories(db, params);
     case "content": return modContent(db, params);
     case "gallery": return modGallery(db, params);
@@ -205,64 +208,54 @@ function renderAdminModule(mod, params) {
 }
 
 // ============================================================================
-// A. DASHBOARD (12-Tile Quick Actions Hub + Live Stats + Status)
+// A. COMPACT, PREMIUM DASHBOARD (8 Clear Main Buttons!)
 // ============================================================================
 function modDashboard(db) {
   const u = currentUser();
-  const usage = estimateStorageUsage();
-  const activeUsers = db.users.filter((x) => x.status === "active").length;
-  const blockedUsers = db.users.filter((x) => x.status === "suspended").length;
-  const pendingMem = db.users.filter((x) => x.memberStatus === "pending").length;
-  const pendingLeaders = db.leaderApps.filter((a) => a.status === "pending").length;
   const pendingListings = (db.listings || []).filter((l) => l.status === "pending").length;
-  const pendingPosts = db.posts.filter((p) => p.status === "pending").length;
-  const totalPending = pendingMem + pendingLeaders + pendingListings + pendingPosts + db.reports.filter((r) => r.status === "pending").length;
-
-  const allowedQuickTiles = QUICK_ACTION_TILES.filter(([id]) => hasAdminMod(u, id));
-
-  const cards = [
-    ["कुल उपयोगकर्ता", db.users.length, `${activeUsers} सक्रिय · ${blockedUsers} ब्लॉक`, "linear-gradient(135deg,#6B141E,#A32433)", "users"],
-    ["सक्रिय सदस्य", db.users.filter((x) => x.isMember && x.memberStatus === "approved").length, `${pendingMem} लंबित सदस्यता`, "linear-gradient(135deg,#147A46,#22A863)", "membership"],
-    ["कुल पोस्ट्स / वीडियो", db.posts.length, `${db.posts.filter((p) => p.status === "published").length} प्रकाशित · ${pendingPosts} लंबित`, "linear-gradient(135deg,#0B69A3,#1E8BC3)", "posts"],
-    ["कुल लिस्टिंग्स", (db.listings || []).length, `${(db.listings || []).filter((l) => l.published && l.status === "approved").length} लाइव · ${pendingListings} लंबित`, "linear-gradient(135deg,#C24E06,#E86A17)", "listing"],
-    ["कुल लंबित स्वीकृतियाँ", totalPending, "तत्काल समीक्षा कतार", "linear-gradient(135deg,#991B1B,#DC2626)", "moderation"],
-    ["नियुक्त पदाधिकारी", db.leaderApps.filter((a) => a.status === "approved").length, `${pendingLeaders} नए आवेदन`, "linear-gradient(135deg,#B8860B,#D4AF37)", "officers"],
-    ["सक्रिय बैनर", db.banners.filter((b) => b.active).length, `${(db.announcements || []).filter((a) => a.active).length} घोषणाएँ`, "linear-gradient(135deg,#5B21B6,#7C3AED)", "banners"],
-    ["गैलरी / समितियाँ", (db.gallery || []).length, `${(db.committees || []).length} समितियाँ`, "linear-gradient(135deg,#4A0B13,#6B141E)", "org"],
-  ];
-
-  const byState = {};
-  for (const x of db.users) {
-    const st = x.location?.state || "अन्य";
-    byState[st] = (byState[st] || 0) + 1;
-  }
-  const chartItems = Object.entries(byState).map(([label, value]) => ({ label, value }));
-
+  const activeOfficers = (db.leaderApps || []).filter((a) => a.status === "approved").length;
+  const activePolls = (db.polls || []).filter((p) => p.status === "active").length;
+  const allowedQuickTiles = QUICK_ACTION_TILES.filter(([id]) => id === "more" || hasAdminMod(u, id));
   const cs = getCloudStatus();
-  const reads = cs.metrics?.reads || 0;
-  const writes = cs.metrics?.writes || 0;
-  const rPct = Math.min(100, Math.round((reads / SPARK_QUOTA_LIMITS.firestoreReadsPerDay) * 100));
-  const wPct = Math.min(100, Math.round((writes / SPARK_QUOTA_LIMITS.firestoreWritesPerDay) * 100));
+
+  const summary = [
+    ["कुल सदस्य", db.users.length, "linear-gradient(135deg,#6B141E,#A32433)", "users"],
+    ["नियुक्त पदाधिकारी", activeOfficers, "linear-gradient(135deg,#B8860B,#D4AF37)", "officers"],
+    ["लंबित User लिस्टिंग", pendingListings, "linear-gradient(135deg,#C24E06,#E86A17)", "listing"],
+    ["सक्रिय पोल", activePolls, "linear-gradient(135deg,#5B21B6,#7C3AED)", "polls"],
+  ];
 
   return `
     <div class="be-stack">
       <div class="be-row-between">
-        <h2>डैशबोर्ड अवलोकन (A-to-Z Control Center)</h2>
+        <h2>मुख्य डैशबोर्ड (Clean Admin Control)</h2>
         <span class="be-chip ${cs.mode === "cloud" ? "be-chip--green" : "be-chip--saffron"}">
-          ${cs.mode === "cloud" ? "☁️ Firebase Spark LIVE" : "💾 Local Standalone Mode"} · ${cs.online ? "Online" : "Offline"}
+          ${cs.mode === "cloud" ? "☁️ Firebase LIVE" : "💾 Local Mode"}
         </span>
       </div>
 
+      <div class="be-dgrid be-dgrid--compact">
+        ${summary
+          .map(
+            ([lbl, val, grad, mod]) => `
+          <button type="button" class="be-dcard" style="background:${grad}" data-act="admin-mod" data-mod="${mod}">
+            <span>${esc(lbl)}</span>
+            <b>${val}</b>
+          </button>`
+          )
+          .join("")}
+      </div>
+
       <div class="be-card be-card--warm">
-        <div class="be-row-between" style="margin-bottom:10px">
-          <h3 class="be-card__title" style="margin:0">⚡ त्वरित प्रबंधन (यहाँ से सीधे Add / Edit / Delete करें)</h3>
-          <span class="be-chip be-chip--gold">${allowedQuickTiles.length} मुख्य नियंत्रण</span>
+        <div class="be-row-between" style="margin-bottom:12px">
+          <h3 class="be-card__title" style="margin:0">⚡ मुख्य प्रबंधन विकल्प (सभी काम यहीं से)</h3>
+          <span class="be-chip be-chip--gold">${allowedQuickTiles.length} मुख्य बटन</span>
         </div>
-        <div class="be-adm-qhub">
+        <div class="be-adm-qhub be-adm-qhub--8">
           ${allowedQuickTiles
             .map(
               ([mod, emoji, title, sub, bg]) => `
-            <button type="button" class="be-adm-qtile" data-act="admin-mod" data-mod="${mod}">
+            <button type="button" class="be-adm-qtile be-adm-qtile--big" data-act="admin-mod" data-mod="${mod}">
               <span class="be-adm-qtile__ic" style="background:${bg}">${emoji}</span>
               <span class="be-adm-qtile__txt">
                 <b>${esc(title)}</b>
@@ -273,47 +266,6 @@ function modDashboard(db) {
             )
             .join("")}
         </div>
-      </div>
-
-      <div class="be-dgrid">
-        ${cards
-          .map(
-            ([lbl, val, sub, grad, mod]) => `
-          <button type="button" class="be-dcard" style="background:${grad}" data-act="admin-mod" data-mod="${mod}">
-            <span>${esc(lbl)}</span>
-            <b>${val}</b>
-            <small>${esc(sub)} ›</small>
-          </button>`
-          )
-          .join("")}
-      </div>
-
-      <div class="be-grid-2">
-        <div class="be-card be-card--warm">
-          <h3 class="be-card__title">राज्यवार सदस्य वितरण</h3>
-          ${barChartSvg(chartItems, { title: "State distribution" })}
-        </div>
-        <div class="be-card">
-          <h3 class="be-card__title">System &amp; Firebase Spark Status (केवल Admin)</h3>
-          <div class="be-stack-sm" style="font-size:13px">
-            <div class="be-row-between"><span>बैकएंड कनेक्शन</span><b>${cs.mode === "cloud" ? "Firebase Spark Cloud (Connected)" : "Local Mode (Firebase Pending)"}</b></div>
-            <div>
-              <div class="be-row-between"><span>आज की Reads</span><b>${reads} / ${SPARK_QUOTA_LIMITS.firestoreReadsPerDay} (${rPct}%)</b></div>
-              <div class="be-quota-bar ${reads >= APP_CONFIG.SPARK_FREE_DAILY_READ_WARN ? "is-warn" : ""}"><i style="width:${rPct}%"></i></div>
-            </div>
-            <div>
-              <div class="be-row-between"><span>आज की Writes</span><b>${writes} / ${SPARK_QUOTA_LIMITS.firestoreWritesPerDay} (${wPct}%)</b></div>
-              <div class="be-quota-bar ${writes >= APP_CONFIG.SPARK_FREE_DAILY_WRITE_WARN ? "is-warn" : ""}"><i style="width:${wPct}%"></i></div>
-            </div>
-            <div class="be-row-between"><span>लोकल कैश उपयोग</span><b>${usage.kb} KB / 5 MB (${usage.pctLocal}%)</b></div>
-            <div class="be-row-between"><span>SMS OTP / Blaze Storage</span><span class="be-chip be-chip--saffron">PAID SERVICE REQUIRED – NOT ACTIVATED</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="be-card">
-        <div class="be-row-between" style="margin-bottom:8px"><h3 class="be-card__title" style="margin:0">हालिया गतिविधियाँ (Audit Log)</h3><button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="audit">सभी देखें ›</button></div>
-        ${db.auditLogs.slice(0, 6).map((a) => `<div class="be-row-between" style="padding:6px 0;border-bottom:1px solid var(--be-border);font-size:12.5px"><span><b>${esc(a.action)}</b> ${a.target ? `· ${esc(a.target)}` : ""}</span><small class="be-muted">${esc(a.actorName)} · ${new Date(a.at).toLocaleTimeString("en-IN")}</small></div>`).join("") || `<p class="be-hint">अभी कोई गतिविधि नहीं है।</p>`}
       </div>
     </div>
   `;
@@ -438,6 +390,7 @@ function modUsers(db, params = {}) {
                 <td class="be-row" style="gap:5px">
                   <button type="button" class="be-btn be-btn--sm" data-act="adm-view-user" data-id="${u.id}">View</button>
                   <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="adm-edit-user" data-id="${u.id}">Edit</button>
+                  <button type="button" class="be-btn be-btn--sm be-btn--primary" data-act="adm-quick-appoint" data-id="${u.id}">🏅 पद दें</button>
                   ${!u.isMember ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-mem" data-id="${u.id}" data-status="approve">Approve</button>` : ""}
                   ${
                     u.adminRole !== "super"

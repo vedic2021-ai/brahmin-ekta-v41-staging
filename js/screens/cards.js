@@ -37,22 +37,25 @@ export function renderRoleHelp(kind = "member") {
 export function renderIdCard() {
   const u = currentUser();
   if (!isMember(u)) return renderRoleHelp("member");
+  const la = approvedLeaderApp(u);
   return `
     <div class="be-stack" data-screen="idcard">
       ${backBar("profile", "प्रोफ़ाइल पर वापस")}
       <div class="be-card be-card--warm">
         <div class="be-row-between" style="margin-bottom:12px">
-          <h2 class="be-card__title" style="margin:0">${icon("id", 22)} डिजिटल सदस्यता QR ID कार्ड</h2>
-          <span class="be-chip be-chip--green">✓ ${esc(u.memberNo)}</span>
+          <h2 class="be-card__title" style="margin:0">${icon("id", 22)} ${la ? "पदाधिकारी डिजिटल ID कार्ड" : "सदस्य डिजिटल ID कार्ड"}</h2>
+          <span class="be-chip ${la ? "be-chip--gold" : "be-chip--green"}">
+            ${la ? `★ पदाधिकारी · ${esc(la.designation.split("(")[0].trim())}` : `✓ सदस्य · ${esc(u.memberNo)}`}
+          </span>
         </div>
         <div class="be-card-preview">
-          <canvas id="canvas-member-card" width="900" height="560" aria-label="डिजिटल सदस्यता कार्ड"></canvas>
+          <canvas id="canvas-member-card" width="900" height="560" aria-label="डिजिटल परिचय पत्र"></canvas>
           <div class="be-row" style="justify-content:center">
             <button type="button" class="be-btn be-btn--primary" data-act="dl-card-png" data-kind="member">${icon("download", 18)} PNG डाउनलोड</button>
             <button type="button" class="be-btn be-btn--maroon" data-act="dl-card-pdf" data-kind="member">${icon("file", 18)} PDF डाउनलोड</button>
-            <button type="button" class="be-btn be-btn--gold" data-act="nav" data-screen="verify" data-code="${esc(u.memberNo)}">${icon("qr", 18)} QR सत्यापन टेस्ट</button>
+            <button type="button" class="be-btn be-btn--gold" data-act="nav" data-screen="verify" data-code="${esc(la ? la.officerNo : u.memberNo)}">${icon("qr", 18)} QR सत्यापन</button>
           </div>
-          <p class="be-hint">यह QR कोड वास्तविक ISO/IEC 18004 मानक से जनरेट हुआ है और किसी भी मोबाइल कैमरे से स्कैन किया जा सकता है।</p>
+          <p class="be-hint">${la ? "आपका पद स्वीकृत होने पर यह ID Card स्वतः पदाधिकारी एवं आपके पदनाम के साथ अपडेट हो गया है।" : "सामान्य सदस्य का ID Card स्वतः अपडेट होता है जब Admin आपको कोई पद देते हैं।"}</p>
         </div>
       </div>
     </div>

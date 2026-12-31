@@ -18,13 +18,15 @@ export function renderLeaders(params = {}) {
   const fLevel = params.level || "";
   const fQ = String(params.q || "").toLowerCase();
 
-  const approved = db.leaderApps.filter((a) => {
-    if (a.status !== "approved") return false;
-    if (fState && a.location?.state !== fState) return false;
-    if (fLevel && a.level !== fLevel) return false;
-    if (fQ && !`${a.userName} ${a.designation} ${a.area}`.toLowerCase().includes(fQ)) return false;
-    return true;
-  });
+  const approved = db.leaderApps
+    .filter((a) => {
+      if (a.status !== "approved") return false;
+      if (fState && a.location?.state !== fState) return false;
+      if (fLevel && a.level !== fLevel) return false;
+      if (fQ && !`${a.userName} ${a.designation} ${a.area}`.toLowerCase().includes(fQ)) return false;
+      return true;
+    })
+    .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
 
   const activeCommittees = (db.committees || []).filter((c) => c.active).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   const org = db.orgProfile || {};
@@ -32,7 +34,7 @@ export function renderLeaders(params = {}) {
     <div class="be-stack" data-screen="leaders">
       ${backBar("home", "होम पर वापस")}
       <div class="be-row-between">
-        <h2>${icon("award", 22)} अखिल भारतीय पदाधिकारी एवं संगठन</h2>
+        <h2>${icon("award", 22)} अखिल भारतीय पदाधिकारी</h2>
         <div class="be-row">
           ${myLa ? `<button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="nav" data-screen="lcontact">कार्यालय से संपर्क</button>` : ""}
           <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="lapply">
@@ -41,16 +43,14 @@ export function renderLeaders(params = {}) {
         </div>
       </div>
 
-      ${org.name ? `<div class="be-card be-card--warm"><b style="color:#4A0B13">${esc(org.name)}</b>${org.mission ? `<p class="be-hint" style="margin-top:4px">${esc(org.mission)}</p>` : ""}</div>` : ""}
-
       ${
         myLa
           ? `<div class="be-card be-card--warm">
               <div class="be-row-between">
                 <div><b style="color:#4A0B13">★ आपका पदाधिकारी डैशबोर्ड</b><br/><small class="be-hint">${esc(myLa.designation)} · ${esc(myLa.area)} · ${esc(myLa.officerNo)}</small></div>
                 <div class="be-row">
-                  <button type="button" class="be-btn be-btn--sm be-btn--primary" data-act="nav" data-screen="create">नई पोस्ट</button>
-                  <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="nav" data-screen="officercard">Officer ID</button>
+                  <button type="button" class="be-btn be-btn--sm be-btn--primary" data-act="nav" data-screen="create">नई लिस्टिंग</button>
+                  <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="nav" data-screen="idcard">मेरा ID कार्ड</button>
                   <button type="button" class="be-btn be-btn--sm be-btn--maroon" data-act="nav" data-screen="appointment">नियुक्ति पत्र</button>
                 </div>
               </div>
@@ -87,25 +87,27 @@ export function renderLeaders(params = {}) {
         </div>
       </form>
 
-      <div class="be-grid-2">
+      <div class="be-grid-2" data-officers-list="true">
         ${
           approved.length
             ? approved
-                .map(
-                  (a) => `
-                <article class="be-card">
+                .map((a) => {
+                  const memberObj = db.users.find((x) => x.id === a.userId);
+                  const photo = a.photo || memberObj?.photo || "";
+                  return `
+                <article class="be-card" data-officer-card="${esc(a.id)}">
                   <div class="be-row" style="align-items:flex-start">
-                    ${avatarHtml({ name: a.userName })}
+                    ${avatarHtml({ name: a.userName, photo }, true)}
                     <div style="flex:1;min-width:0">
-                      <b style="color:#4A0B13">${esc(a.userName)}</b>
+                      <b style="color:#4A0B13;font-size:15.5px">${esc(a.userName)}</b>
                       <div style="margin:4px 0"><span class="be-chip be-chip--gold">${esc(a.designation)}</span></div>
                       <p class="be-hint">📍 ${esc(a.area)} · स्तर: ${esc(a.level)}</p>
                       <p class="be-muted">पहचान: ${esc(a.officerNo)}</p>
                       ${a.bio ? `<p style="font-size:12.5px;margin-top:6px">${esc(a.bio)}</p>` : ""}
                     </div>
                   </div>
-                </article>`
-                )
+                </article>`;
+                })
                 .join("")
             : `<div class="be-card"><p class="be-hint">इस फ़िल्टर के अनुसार कोई स्वीकृत पदाधिकारी नहीं मिला।</p></div>`
         }

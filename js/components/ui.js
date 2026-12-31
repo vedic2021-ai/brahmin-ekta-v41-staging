@@ -100,7 +100,7 @@ export function adminStripHtml(view) {
   `;
 }
 
-export function adminHeaderHtml({ view }) {
+export function adminHeaderHtml({ view, isInstalled = false }) {
   const u = currentUser();
   const isAdm = view === "admin" && canAccessAdmin(u);
   const logo = brandLogoUrl();
@@ -115,6 +115,7 @@ export function adminHeaderHtml({ view }) {
           </span>
         </button>
         <div class="be-admin-hdr__actions">
+          ${installButtonHtml(isInstalled)}
           ${
             isAdm
               ? `
@@ -209,14 +210,11 @@ export function headerHtml({ screen, view, isInstalled }) {
 export function bottomNavHtml(screen) {
   const u = currentUser();
   if (!u) return "";
-  const unread = unreadNotifCount(u);
   const tabs = [
-    ["home", "होम", "home"],
-    ["listings", "लिस्टिंग्स", "file"],
+    ["home", "HOME", "home"],
     ["leaders", "पदाधिकारी", "award"],
-    ["idcard", "ID कार्ड", "id"],
-    ["notifications", "सूचनाएँ", "bell"],
-    ["profile", "प्रोफ़ाइल", "user"],
+    ["listings", "LISTING", "file"],
+    ["idcard", "ID CARD", "id"],
   ];
   return `
     <nav class="be-bnav" aria-label="मोबाइल नेविगेशन" style="--ntabs:${tabs.length}">
@@ -226,7 +224,6 @@ export function bottomNavHtml(screen) {
         <button type="button" data-act="nav" data-screen="${id}" ${screen === id ? 'aria-current="page"' : ""}>
           ${icon(ic, 21)}
           <span>${lbl}</span>
-          ${id === "notifications" && unread ? `<span class="be-badge-dot">${unread}</span>` : ""}
         </button>`
         )
         .join("")}
@@ -237,46 +234,19 @@ export function bottomNavHtml(screen) {
 export function footerHtml() {
   const db = getDb();
   const s = db.settings || {};
-  const org = db.orgProfile || {};
-  const u = currentUser();
   const logo = brandLogoUrl();
-  const socialLinks = [
-    ["Facebook", safeUrl(org.facebook)],
-    ["YouTube", safeUrl(org.youtube)],
-    ["Instagram", safeUrl(org.instagram)],
-  ].filter(([, url]) => Boolean(url));
-
+  // STRICT per v4.1.2: NO office address, NO phone number, NO office details, NO long sections on Home/Footer!
   return `
-    <footer class="be-footer" aria-label="साइट फ़ुटर">
-      <div class="be-footer__inner">
+    <footer class="be-footer be-footer--clean" aria-label="साइट फ़ुटर">
+      <div class="be-footer__inner be-footer__inner--clean">
         <div class="be-footer__brand">
-          <img src="${esc(logo)}" alt="${esc(s.appName)}" width="44" height="44" />
+          <img src="${esc(logo)}" alt="${esc(s.appName)}" width="36" height="36" />
           <div>
-            <b>${esc(org.name || s.appName)}</b>
-            <small>${esc(s.tagline || "")}${org.regNo ? ` · पंजी. ${esc(org.regNo)}` : ""}</small>
+            <b>${esc(s.appName || "ब्राह्मण एकता")}</b>
+            <small>${esc(s.tagline || "संगठन अनेक – मंच एक – संकल्प एक!")}</small>
           </div>
         </div>
-        <div class="be-footer__links">
-          ${u ? `<button type="button" data-act="nav" data-screen="home">होम</button>` : ""}
-          ${u ? `<button type="button" data-act="nav" data-screen="listings">लिस्टिंग्स</button>` : ""}
-          ${u ? `<button type="button" data-act="nav" data-screen="leaders">पदाधिकारी</button>` : ""}
-          ${u ? `<button type="button" data-act="nav" data-screen="members">सदस्य सूची</button>` : ""}
-          ${u ? `<button type="button" data-act="nav" data-screen="gallery">गैलरी</button>` : ""}
-          <button type="button" data-act="nav" data-screen="verify">QR सत्यापन</button>
-          ${u ? `<button type="button" data-act="nav" data-screen="help">सहायता</button>` : ""}
-          <button type="button" data-act="share-app">शेयर करें</button>
-        </div>
-        ${
-          org.address || s.helplinePhone || org.phone || s.supportEmail || socialLinks.length
-            ? `<div class="be-footer__meta">
-                ${org.address || s.officeAddress ? `<span>📍 ${esc(org.address || s.officeAddress)}</span>` : ""}
-                ${s.helplinePhone || org.phone ? `<span>📞 ${esc(s.helplinePhone || org.phone)}</span>` : ""}
-                ${s.supportEmail || org.email ? `<span>✉️ ${esc(s.supportEmail || org.email)}</span>` : ""}
-                ${socialLinks.map(([lbl, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(lbl)}</a>`).join("")}
-              </div>`
-            : ""
-        }
-        <p class="be-footer__copy">${esc(s.footerNote || `© ${new Date().getFullYear()} ${s.appName}`)}</p>
+        <p class="be-footer__copy">${esc(s.footerNote || `© ${new Date().getFullYear()} ${s.appName || "ब्राह्मण एकता"}`)}</p>
       </div>
     </footer>
   `;
@@ -426,19 +396,175 @@ export function postCardHtml(p, detail = false, playingVideoId = "") {
   `;
 }
 
+export function sourceBadgeHtml(l, { forAdmin = false } = {}) {
+  if (!l) return "";
+  if (l.sourceType === "org" || l.isDemo || l.sourceType === "demo") {
+    return `<span class="be-chip be-chip--gold">${forAdmin ? "संगठन की ओर से (Admin)" : "संगठन की ओर से"}</span>`;
+  }
+  if (l.sourceType === "behalf") {
+    return `<span class="be-chip be-chip--sky">${forAdmin ? "सदस्य की ओर से (Admin)" : "Admin द्वारा प्रस्तुत"}</span>`;
+  }
+  if (l.sourceType === "admin") {
+    return `<span class="be-chip be-chip--gold">${forAdmin ? "मुख्य Admin" : "आधिकारिक प्रकाशन"}</span>`;
+  }
+  if (l.sourceType === "user") {
+    return `<span class="be-chip be-chip--green">${forAdmin ? "सदस्य द्वारा (Self)" : "सदस्य द्वारा"}</span>`;
+  }
+  return "";
+}
+
+function aspectClass(ratio) {
+  if (ratio === "1:1") return "is-ar-1x1";
+  if (ratio === "9:16") return "is-ar-9x16";
+  return "is-ar-16x9";
+}
+
+function videoEmbedBlock(item, playingVideoId) {
+  const ytId = item.videoUrl ? parseYouTubeId(item.videoUrl) : "";
+  const fbUrl = item.videoUrl && !ytId ? parseFacebookVideoUrl(item.videoUrl) : "";
+  if (ytId) {
+    if (playingVideoId === item.id) {
+      return `<div class="be-video-wrap"><iframe src="${youtubeEmbedUrl(ytId)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen title="${esc(item.title)}"></iframe></div>`;
+    }
+    return `
+      <div class="be-video-wrap">
+        <button type="button" class="be-yt-thumb" style="background-image:linear-gradient(rgba(0,0,0,.22),rgba(0,0,0,.38)),url('https://i.ytimg.com/vi/${esc(ytId)}/hqdefault.jpg')" data-act="play-video" data-id="${esc(item.id)}" aria-label="वीडियो चलाएँ">
+          <span class="be-yt-play">▶</span>
+        </button>
+      </div>
+      <p class="be-hint">वेबसाइट के अंदर YouTube वीडियो प्ले करने के लिए ▶ दबाएँ</p>`;
+  }
+  if (fbUrl) {
+    return `
+      <div class="be-video-wrap">
+        <iframe src="${facebookEmbedUrl(fbUrl)}" allowfullscreen allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" title="${esc(item.title)}"></iframe>
+      </div>
+      <p class="be-hint">Facebook Embedded Video</p>`;
+  }
+  return "";
+}
+
+export function listingFeedCardHtml(l, playingVideoId = "", { isMainOffice = false } = {}) {
+  const u = currentUser();
+  const img = safeUrl(l.image);
+  const liked = u && (l.likes || []).includes(u.id);
+  const cmtCount = (l.comments || []).length;
+  const videoBlock = videoEmbedBlock(l, playingVideoId);
+  const arCls = aspectClass(l.aspectRatio);
+  const displayName = isMainOffice ? (getDb().settings?.appName || "मुख्य कार्यालय") : (l.authorDisplayName || "ब्राह्मण एकता");
+
+  return `
+    <article class="be-post ${isMainOffice ? "be-main-office-card" : ""} ${l.isDemo ? "be-demo-card" : ""}" data-listing-feed="${esc(l.id)}">
+      <div class="be-post__head">
+        ${avatarHtml({ name: displayName })}
+        <div class="be-post__meta">
+          <b>${esc(displayName)} ${isMainOffice ? `<span class="be-chip be-chip--gold">★ मुख्य कार्यालय</span>` : sourceBadgeHtml(l)}</b>
+          <small>${esc(isMainOffice ? "आधिकारिक मुख्य कार्यालय लिस्टिंग" : (l.authorRole || l.category || "लिस्टिंग"))}${l.location && !isMainOffice ? ` · ${esc(l.location)}` : ""}${l.updatedAt || l.createdAt ? ` · ${new Date(l.updatedAt || l.createdAt).toLocaleDateString("en-IN")}` : ""}</small>
+        </div>
+      </div>
+      <div class="be-post__body">
+        ${l.title ? `<h3>${esc(l.title)}</h3>` : ""}
+        ${l.description || l.body ? `<p>${esc(l.description || l.body)}</p>` : ""}
+        ${img ? `<div class="be-media-ar ${arCls}"><img src="${esc(img)}" alt="${esc(l.title || "फ़ोटो")}" loading="lazy" /></div>` : ""}
+        ${videoBlock}
+      </div>
+      ${
+        !isMainOffice
+          ? `<div class="be-post__actions">
+              <button type="button" class="${liked ? "is-liked" : ""}" data-act="like-listing" data-id="${esc(l.id)}">
+                ${icon("heart", 16)} <span>${(l.likes || []).length} लाइक</span>
+              </button>
+              <button type="button" data-act="open-listing" data-id="${esc(l.id)}">
+                ${icon("chat", 16)} <span>${cmtCount} कमेंट</span>
+              </button>
+              <button type="button" data-act="share-listing" data-id="${esc(l.id)}">
+                ${icon("share", 16)} <span>शेयर</span>
+              </button>
+            </div>`
+          : `<div class="be-post__actions">
+              <button type="button" data-act="share-app">
+                ${icon("share", 16)} <span>वेबसाइट शेयर करें</span>
+              </button>
+            </div>`
+      }
+    </article>
+  `;
+}
+
+export function pollCardHtml(p) {
+  const u = currentUser();
+  const expired = p.status !== "active" || (p.endAt && Date.now() > p.endAt);
+  const userVoteOptId = u && p.voters ? p.voters[u.id] : "";
+  const totalVotes = (p.options || []).reduce((acc, o) => acc + Number(o.votes || 0), 0);
+  const showPct = Boolean(p.showResults && (userVoteOptId || expired));
+  const msLeft = Math.max(0, (p.endAt || 0) - Date.now());
+  const hrsLeft = Math.floor(msLeft / 3600000);
+  const minsLeft = Math.floor((msLeft % 3600000) / 60000);
+
+  return `
+    <article class="be-card be-poll-card" data-poll="${esc(p.id)}">
+      <div class="be-row-between" style="gap:8px;margin-bottom:6px">
+        <span class="be-chip ${expired ? "be-chip--red" : "be-chip--saffron"}">${expired ? "मतदान समाप्त" : `🗳️ सक्रिय · ${hrsLeft}घं ${minsLeft}मि शेष`}</span>
+        <span class="be-hint">${totalVotes} कुल मत</span>
+      </div>
+      <h3 style="color:#4A0B13;font-size:16.5px">${esc(p.heading)}</h3>
+      ${p.subject ? `<p class="be-hint"><b>पद / विषय:</b> ${esc(p.subject)}</p>` : ""}
+      ${p.question ? `<p style="font-size:13.5px;margin:6px 0 10px;font-weight:600">${esc(p.question)}</p>` : ""}
+      <div class="be-poll-opts">
+        ${(p.options || [])
+          .map((o) => {
+            const pct = totalVotes > 0 ? Math.round(((o.votes || 0) / totalVotes) * 100) : 0;
+            const votedThis = userVoteOptId === o.id;
+            const canVote = Boolean(u && !userVoteOptId && !expired);
+            return `
+              <div class="be-poll-opt ${votedThis ? "is-voted" : ""}">
+                ${showPct ? `<div class="be-poll-opt__bar" style="width:${pct}%"></div>` : ""}
+                <div class="be-poll-opt__inner">
+                  <div class="be-row" style="gap:10px;flex:1;min-width:0">
+                    ${safeUrl(o.photo) ? `<img class="be-poll-opt__img" src="${esc(safeUrl(o.photo))}" alt="${esc(o.name)}" />` : avatarHtml({ name: o.name })}
+                    <div style="min-width:0">
+                      <b>${esc(o.name)} ${votedThis ? "✓" : ""}</b>
+                      ${showPct ? `<small class="be-muted" style="display:block">${o.votes || 0} मत (${pct}%)</small>` : ""}
+                    </div>
+                  </div>
+                  ${
+                    canVote
+                      ? `<button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="vote-poll" data-pid="${esc(p.id)}" data-oid="${esc(o.id)}">वोट दें</button>`
+                      : votedThis
+                      ? `<span class="be-chip be-chip--green" style="font-size:10.5px">आपका वोट</span>`
+                      : ""
+                  }
+                </div>
+              </div>`;
+          })
+          .join("")}
+      </div>
+      ${userVoteOptId && !p.showResults ? `<p class="be-hint" style="margin-top:8px">✅ आपका वोट दर्ज हो गया। परिणाम Admin की अनुमति के बाद दिखेंगे।</p>` : ""}
+    </article>
+  `;
+}
+
 export function listingCardHtml(l) {
   const img = safeUrl(l.image);
+  const ytId = l.videoUrl ? parseYouTubeId(l.videoUrl) : "";
+  const arCls = aspectClass(l.aspectRatio);
   return `
     <article class="be-lst-card" data-listing="${esc(l.id)}" data-act="open-listing" data-id="${esc(l.id)}">
-      ${img ? `<img class="be-lst-card__img" src="${esc(img)}" alt="${esc(l.title)}" loading="lazy" />` : `<div class="be-lst-card__ph">${icon("file", 28)}</div>`}
+      ${
+        img
+          ? `<div class="be-media-ar ${arCls}" style="border-radius:0"><img class="be-lst-card__img" src="${esc(img)}" alt="${esc(l.title)}" loading="lazy" /></div>`
+          : ytId
+          ? `<div class="be-lst-card__ph" style="background-image:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.45)),url('https://i.ytimg.com/vi/${esc(ytId)}/hqdefault.jpg');background-size:cover;background-position:center;color:#fff"><span class="be-yt-play" style="width:44px;height:44px;font-size:18px">▶</span></div>`
+          : `<div class="be-lst-card__ph">${icon("file", 28)}</div>`
+      }
       <div class="be-lst-card__body">
-        <div class="be-row-between" style="gap:6px">
-          <span class="be-chip be-chip--gold" style="font-size:10.5px">${esc(l.category)}</span>
-          ${l.priceOrTag ? `<span class="be-chip be-chip--green" style="font-size:10.5px">${esc(l.priceOrTag)}</span>` : ""}
+        <div class="be-row" style="gap:5px">
+          ${sourceBadgeHtml(l)}
+          ${l.category && !/DEMO|SAMPLE/i.test(l.category) ? `<span class="be-chip be-chip--gold" style="font-size:10px">${esc(l.category)}</span>` : ""}
         </div>
         <h3>${esc(l.title)}</h3>
         <p class="be-hint">${esc(String(l.description || "").slice(0, 96))}${String(l.description || "").length > 96 ? "..." : ""}</p>
-        ${l.location ? `<small class="be-muted">📍 ${esc(l.location)}</small>` : ""}
+        <small class="be-muted">${esc(l.authorDisplayName || "")}${l.location ? ` · 📍 ${esc(l.location)}` : ""}</small>
       </div>
     </article>
   `;
@@ -447,27 +573,50 @@ export function listingCardHtml(l) {
 export function listingDetailModalHtml(l) {
   const img = safeUrl(l.image);
   const docUrl = safeUrl(l.docUrl);
+  const videoBlock = videoEmbedBlock(l, l.id);
+  const arCls = aspectClass(l.aspectRatio);
+  const comments = l.comments || [];
+  const safeCat = l.category && !/DEMO|SAMPLE/i.test(l.category) ? l.category : "लिस्टिंग विवरण";
   return `
     <div class="be-modal-backdrop" data-act="close-modal">
-      <div class="be-modal" role="dialog" aria-modal="true" data-stop-prop>
+      <div class="be-modal" role="dialog" aria-modal="true" style="max-width:580px" data-stop-prop>
         <div class="be-modal__head">
-          <h3>${esc(l.category || "लिस्टिंग विवरण")}</h3>
+          <h3>${esc(safeCat)}</h3>
           <button type="button" class="be-modal__close" data-act="close-modal">×</button>
         </div>
         <div class="be-modal__body">
-          ${img ? `<img src="${esc(img)}" alt="${esc(l.title)}" style="border-radius:12px;width:100%;max-height:240px;object-fit:cover" />` : ""}
-          <div class="be-row">
-            ${l.subcategory ? `<span class="be-chip">${esc(l.subcategory)}</span>` : ""}
-            ${l.priceOrTag ? `<span class="be-chip be-chip--green">${esc(l.priceOrTag)}</span>` : ""}
+          <div class="be-row" style="gap:6px">
+            ${sourceBadgeHtml(l)}
+            ${l.authorDisplayName ? `<span class="be-chip">${esc(l.authorDisplayName)}</span>` : ""}
+            ${l.priceOrTag && !/DEMO|SAMPLE/i.test(l.priceOrTag) ? `<span class="be-chip be-chip--green">${esc(l.priceOrTag)}</span>` : ""}
           </div>
           <h3 style="color:#4A0B13">${esc(l.title)}</h3>
+          ${img ? `<div class="be-media-ar ${arCls}"><img src="${esc(img)}" alt="${esc(l.title)}" /></div>` : ""}
+          ${videoBlock}
           <p style="font-size:14px;white-space:pre-wrap">${esc(l.description || "")}</p>
           ${l.location ? `<p class="be-hint">📍 क्षेत्र: <b>${esc(l.location)}</b></p>` : ""}
-          ${l.contact ? `<p class="be-hint">📞 संपर्क: <b>${esc(l.contact)}</b></p>` : ""}
           ${docUrl ? `<a class="be-btn be-btn--gold be-btn--sm" href="${esc(docUrl)}" target="_blank" rel="noopener">${icon("file", 16)} ${esc(l.docLabel || "दस्तावेज़ देखें")}</a>` : ""}
+
+          <div style="border-top:1px solid var(--be-border);padding-top:12px;margin-top:6px">
+            <h4 style="color:#4A0B13;margin-bottom:8px">${icon("chat", 16)} कमेंट्स (${comments.length})</h4>
+            <form class="be-stack-sm" data-form="add-listing-comment" style="margin-bottom:10px">
+              <input type="hidden" name="listingId" value="${esc(l.id)}" />
+              <textarea name="text" placeholder="अपनी टिप्पणी लिखें..." required style="min-height:58px;border:1px solid var(--be-border-strong);border-radius:10px;padding:8px 10px"></textarea>
+              <button type="submit" class="be-btn be-btn--primary be-btn--sm" style="justify-self:start">कमेंट भेजें</button>
+            </form>
+            <div class="be-stack-sm">
+              ${
+                comments.length
+                  ? comments.map((c) => `<div class="be-comment"><div class="be-comment__head"><b>${esc(c.name)}</b><span>${new Date(c.createdAt).toLocaleString("en-IN")}</span></div><p style="font-size:13px">${esc(c.text)}</p></div>`).join("")
+                  : `<p class="be-hint">अभी कोई कमेंट नहीं है।</p>`
+              }
+            </div>
+          </div>
         </div>
         <div class="be-modal__foot">
-          <button type="button" class="be-btn be-btn--maroon" data-act="close-modal">बंद करें</button>
+          <button type="button" class="be-btn be-btn--sm" data-act="like-listing" data-id="${esc(l.id)}">${icon("heart", 14)} ${(l.likes || []).length} लाइक</button>
+          <button type="button" class="be-btn be-btn--sm" data-act="share-listing" data-id="${esc(l.id)}">${icon("share", 14)} शेयर</button>
+          <button type="button" class="be-btn be-btn--maroon be-btn--sm" data-act="close-modal">बंद करें</button>
         </div>
       </div>
     </div>

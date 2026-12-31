@@ -75,6 +75,21 @@ import {
   getHistoryDepth,
   resetHistoryDepth,
   addListing,
+  submitUserListing,
+  toggleListingLike,
+  addListingComment,
+  saveMainOffice,
+  toggleMainOffice,
+  addPoll,
+  deletePoll,
+  castPollVote,
+  togglePollStatus,
+  togglePollResults,
+  adminAppointOfficer,
+  adminUpdateOfficer,
+  moveOfficerOrder,
+  removeOfficer,
+  saveContactSettings,
   updateListing,
   deleteListing,
   addCategory,
@@ -254,13 +269,13 @@ function setupPwa() {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swRefreshed) return;
       swRefreshed = true;
-      toast("✨ नया संस्करण (v4.1.1) तैयार है — ताज़ा लोड किया गया।");
+      toast("✨ नया संस्करण (v4.1.2) तैयार है — ताज़ा लोड किया गया।");
     });
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register("./sw.js", { updateViaCache: "none" })
         .then((reg) => {
-          console.log("[BRAHMIN EKTA] Service Worker v4.1.1 registered.");
+          console.log("[BRAHMIN EKTA] Service Worker v4.1.2 registered.");
           reg.update?.().catch(() => {});
         })
         .catch((err) => {
@@ -412,8 +427,9 @@ async function hydrateCanvases(screen) {
   const u = currentUser();
   const verifyBase = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://brahminekta.app";
   if (screen === "idcard" && u && isMember(u)) {
+    const la = approvedLeaderApp(u);
     const c = document.getElementById("canvas-member-card");
-    if (c) await renderIdCardCanvas(c, u, { isOfficer: false, verifyBaseUrl: verifyBase });
+    if (c) await renderIdCardCanvas(c, u, { isOfficer: Boolean(la), leaderApp: la, verifyBaseUrl: verifyBase });
   } else if (screen === "officercard" && u) {
     const la = approvedLeaderApp(u);
     const c = document.getElementById("canvas-officer-card");
@@ -446,7 +462,7 @@ function renderApp() {
   root.innerHTML = isAdminRoute
     ? `
       ${adminStripHtml(view)}
-      ${adminHeaderHtml({ view })}
+      ${adminHeaderHtml({ view, isInstalled: ui.isInstalled })}
       <main class="be-main ${view === "admin" ? "is-admin" : "is-auth"}">
         ${
           view === "admin"
@@ -531,6 +547,7 @@ document.addEventListener("click", async (e) => {
         const p = {};
         if (btn.dataset.mobile) p.mobile = btn.dataset.mobile;
         if (btn.dataset.code) p.code = btn.dataset.code;
+        if (btn.dataset.listingType) p.type = btn.dataset.listingType;
         if (btn.dataset.keepDraft) p.draft = ui.leaderDraft;
         ui.playingVideoId = "";
         if (scr === "adminlogin") {
@@ -910,7 +927,11 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "adm-edit-listing":
-        setAdminMod("listing", { editListingId: btn.dataset.id });
+        setAdminMod("listing", {
+          mode: getSession().params?.mode || "all",
+          sourceType: getSession().params?.sourceType || "org",
+          editListingId: btn.dataset.id,
+        });
         break;
       case "adm-toggle-listing": {
         const l = (db.listings || []).find((x) => x.id === btn.dataset.id);
@@ -1014,6 +1035,90 @@ document.addEventListener("click", async (e) => {
         toast("🛡️ Admin Console में स्वागत है!");
         break;
       }
+      // ---- v4.1.2 USER & ADMIN COMPLETE UPDATE ACTIONS ----
+      case "like-listing": {
+        toggleListingLike(btn.dataset.id);
+        if (ui.modal?.type === "listing" && ui.modal.data?.id === btn.dataset.id) {
+          ui.modal.data = getDb().listings.find((x) => x.id === btn.dataset.id) || ui.modal.data;
+          renderModal();
+        }
+        break;
+      }
+      case "share-listing": {
+        const l = (db.listings || []).find((x) => x.id === btn.dataset.id);
+        if (l) {
+          const shareUrl = getOfficialShareUrl(db);
+          const siteName = db.settings.appName || "ब्राह्मण एकता";
+          const text = `🚩 ${l.title}\n${String(l.description || "").slice(0, 140)}\n— ${siteName}\n${shareUrl}`;
+          if (navigator.share) {
+            try { await navigator.share({ title: l.title, text, url: shareUrl }); toast("लिस्टिंग शेयर की गई!"); break; } catch (err) { if (err?.name === "AbortError") break; }
+          }
+          const ok = await copyTextReliable(text);
+          toast(ok ? "✅ लिस्टिंग लिंक व संदेश कॉपी हुआ!" : "कॉपी नहीं हो सका।");
+        }
+        break;
+      }
+      case "vote-poll":
+        castPollVote(btn.dataset.pid, btn.dataset.oid);
+        toast("✅ आपका मत सफलतापूर्वक दर्ज हो गया!");
+        break;
+      case "adm-design-tab":
+        setAdminMod("design", { tab: btn.dataset.tab || "branding" });
+        break;
+      case "adm-design-edit-banner":
+        setAdminMod("design", { tab: btn.dataset.tab || "banners", editBannerId: btn.dataset.id });
+        break;
+      case "adm-mo-toggle":
+        toggleMainOffice(btn.dataset.key || "published");
+        toast("✅ Main Office Listing स्थिति अपडेट हुई!");
+        break;
+      case "adm-lst-mode":
+        setAdminMod("listing", { mode: btn.dataset.mode || "text", sourceType: getSession().params?.sourceType || "org" });
+        break;
+      case "adm-lst-src":
+        setAdminMod("listing", { mode: btn.dataset.mode || "text", sourceType: btn.dataset.src || "org", mq: getSession().params?.mq || "" });
+        break;
+      case "adm-lst-search-member": {
+        const q = document.getElementById("lst-member-search")?.value || "";
+        setAdminMod("listing", { mode: btn.dataset.mode || "text", sourceType: "behalf", mq: q });
+        break;
+      }
+      case "adm-approve-listing":
+        updateListing(btn.dataset.id, { status: "approved", published: true });
+        toast("✅ लिस्टिंग Approve एवं Live Publish हो गई!");
+        break;
+      case "adm-quick-appoint":
+        setAdminMod("officers", { preselectUserId: btn.dataset.id });
+        toast("सदस्य चुना गया — पदनाम चुनकर 'पदाधिकारी नियुक्त करें' दबाएँ।");
+        break;
+      case "adm-off-search": {
+        const q = document.getElementById("off-member-q")?.value || "";
+        setAdminMod("officers", { q });
+        break;
+      }
+      case "adm-edit-officer":
+        setAdminMod("officers", { editOfficerId: btn.dataset.id });
+        break;
+      case "adm-officer-move":
+        moveOfficerOrder(btn.dataset.id, Number(btn.dataset.dir) || -1);
+        toast("✅ पदाधिकारी क्रम अपडेट हुआ और User Panel पर सेव हो गया!");
+        break;
+      case "adm-remove-officer":
+        removeOfficer(btn.dataset.id);
+        toast("पदाधिकारी पद हटाया गया (ID Card पुनः सदस्य)।");
+        break;
+      case "adm-poll-toggle":
+        togglePollStatus(btn.dataset.id);
+        toast("Poll स्थिति अपडेट हुई!");
+        break;
+      case "adm-poll-results":
+        togglePollResults(btn.dataset.id);
+        toast("Poll परिणाम दृश्यता बदली गई!");
+        break;
+      case "adm-poll-del":
+        deletePoll(btn.dataset.id);
+        toast("Election / Poll हटाया गया।");
+        break;
     }
   } catch (err) {
     toast(err?.message || "त्रुटि आई, कृपया पुनः प्रयास करें।");
@@ -1371,27 +1476,32 @@ document.addEventListener("submit", async (e) => {
         break;
       }
       case "adm-add-banner": {
-        let image = String(fd.get("image") || "./assets/banner-hero.jpg");
+        let image = String(fd.get("image") || "");
         const f = form.querySelector('[name="imageFile"]')?.files?.[0];
         if (f) {
           const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
           image = up.url;
         }
-        const bn = { id: uid("bn"), placement: fd.get("placement"), tag: fd.get("tag") || "सूचना", title: String(fd.get("title")).trim(), sub: String(fd.get("sub") || "").trim(), detail: String(fd.get("sub") || "").trim(), linkUrl: String(fd.get("linkUrl") || "").trim(), image, active: true, order: 0 };
+        const placement = String(fd.get("placement") || "carousel");
+        const bn = { id: uid("bn"), placement, tag: fd.get("tag") || "सूचना", title: String(fd.get("title")).trim(), sub: String(fd.get("sub") || "").trim(), detail: String(fd.get("sub") || "").trim(), linkUrl: String(fd.get("linkUrl") || "").trim(), image: image || (placement === "header" ? "" : "./assets/banner-hero.jpg"), active: true, order: 0 };
         mutate((d) => { d.banners.unshift(bn); }, "नया बैनर जोड़ा", bn.title);
         syncCloudDoc("banners", bn.id, bn);
         toast("बैनर प्रकाशित हुआ!");
+        if (getSession().adminMod === "design") {
+          setAdminMod("design", { tab: placement === "side" ? "side" : placement === "header" ? "ticker" : "banners" });
+        }
         break;
       }
       case "adm-save-banner": {
+        const placement = String(fd.get("placement") || "carousel");
         const patch = {
-          placement: String(fd.get("placement")),
+          placement,
           tag: String(fd.get("tag") || "सूचना").trim(),
           title: String(fd.get("title")).trim(),
           sub: String(fd.get("sub") || "").trim(),
           detail: String(fd.get("sub") || "").trim(),
           linkUrl: String(fd.get("linkUrl") || "").trim(),
-          image: String(fd.get("image")),
+          image: String(fd.get("image") || ""),
         };
         const f = form.querySelector('[name="imageFile"]')?.files?.[0];
         if (f) {
@@ -1399,7 +1509,11 @@ document.addEventListener("submit", async (e) => {
           patch.image = up.url;
         }
         updateBanner(String(fd.get("id")), patch);
-        setAdminMod("banners");
+        if (getSession().adminMod === "design") {
+          setAdminMod("design", { tab: placement === "side" ? "side" : placement === "header" ? "ticker" : "banners" });
+        } else {
+          setAdminMod("banners");
+        }
         toast("बैनर अपडेट किया गया!");
         break;
       }
@@ -1428,23 +1542,32 @@ document.addEventListener("submit", async (e) => {
         break;
       }
       case "adm-save-listing": {
+        const vUrl = String(fd.get("videoUrl") || "").trim();
+        const yt = parseYouTubeId(vUrl);
+        const fb = !yt ? parseFacebookVideoUrl(vUrl) : "";
+        if (vUrl && !yt && !fb) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
         const patch = {
           title: String(fd.get("title") || "").trim(),
-          category: String(fd.get("category") || "").trim(),
-          subcategory: String(fd.get("subcategory") || "").trim(),
-          priceOrTag: String(fd.get("priceOrTag") || "").trim(),
-          location: String(fd.get("location") || "").trim(),
-          contact: String(fd.get("contact") || "").trim(),
-          docUrl: String(fd.get("docUrl") || "").trim(),
           description: String(fd.get("description") || "").trim(),
+          location: String(fd.get("location") || "").trim(),
+          videoUrl: vUrl,
+          videoType: yt ? "youtube" : fb ? "facebook" : "",
         };
+        if (form.querySelector('[name="authorDisplayName"]')) patch.authorDisplayName = String(fd.get("authorDisplayName") || "").trim();
+        if (form.querySelector('[name="aspectRatio"]')) patch.aspectRatio = String(fd.get("aspectRatio") || "16:9");
+        if (form.querySelector('[name="category"]')) patch.category = String(fd.get("category") || "").trim();
+        if (form.querySelector('[name="subcategory"]')) patch.subcategory = String(fd.get("subcategory") || "").trim();
+        if (form.querySelector('[name="priceOrTag"]')) patch.priceOrTag = String(fd.get("priceOrTag") || "").trim();
+        if (form.querySelector('[name="contact"]')) patch.contact = String(fd.get("contact") || "").trim();
+        if (form.querySelector('[name="docUrl"]')) patch.docUrl = String(fd.get("docUrl") || "").trim();
         const f = form.querySelector('[name="imageFile"]')?.files?.[0];
         if (f) {
           const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
           patch.image = up.url;
+          patch.listingType = "photo";
         }
         updateListing(String(fd.get("id")), patch);
-        setAdminMod("listing");
+        setAdminMod("listing", { mode: getSession().params?.mode || "all" });
         toast("✅ लिस्टिंग अपडेट हुई!");
         break;
       }
@@ -1630,6 +1753,183 @@ document.addEventListener("submit", async (e) => {
           d.settings.uploadCfg.cloudinaryEnabled = fd.get("cloudinaryEnabled") === "true";
         }, "Cloudinary Free Guard सेटिंग अपडेट");
         toast("Cloudinary सीमाएँ सुरक्षित की गईं!");
+        break;
+      // ---- v4.1.2 NEW FORM HANDLERS ----
+      case "user-submit-listing": {
+        const listingType = fd.get("listingType") === "video" ? "video" : "text";
+        const vUrl = String(fd.get("videoUrl") || "").trim();
+        const yt = listingType === "video" ? parseYouTubeId(vUrl) : "";
+        const fb = listingType === "video" && !yt ? parseFacebookVideoUrl(vUrl) : "";
+        if (listingType === "video" && !yt && !fb) {
+          throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        }
+        submitUserListing({
+          listingType,
+          title: fd.get("title"),
+          description: fd.get("description"),
+          videoUrl: vUrl,
+          videoType: yt ? "youtube" : fb ? "facebook" : "",
+        });
+        toast("✅ लिस्टिंग सबमिट हुई! Admin Approval के बाद Home Page पर दिखाई देगी।");
+        form.reset();
+        navigate("create", { type: listingType });
+        break;
+      }
+      case "add-listing-comment": {
+        const lid = String(fd.get("listingId"));
+        addListingComment(lid, fd.get("text"));
+        if (ui.modal?.type === "listing" && ui.modal.data?.id === lid) {
+          ui.modal.data = getDb().listings.find((x) => x.id === lid) || ui.modal.data;
+          renderModal();
+        }
+        toast("✅ कमेंट जोड़ा गया!");
+        break;
+      }
+      case "adm-save-mainoffice": {
+        const curMo = getDb().mainOffice || {};
+        let image = form.querySelector('[name="removeImage"]')?.checked ? "" : (curMo.image || "");
+        const f = form.querySelector('[name="imageFile"]')?.files?.[0];
+        if (f) {
+          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          image = up.url;
+        }
+        const vUrl = String(fd.get("videoUrl") || "").trim();
+        const yt = parseYouTubeId(vUrl);
+        const fb = !yt ? parseFacebookVideoUrl(vUrl) : "";
+        if (vUrl && !yt && !fb) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        saveMainOffice({
+          title: String(fd.get("title") || "").trim(),
+          body: String(fd.get("body") || "").trim(),
+          image,
+          aspectRatio: String(fd.get("aspectRatio") || "16:9"),
+          videoUrl: vUrl,
+          videoType: yt ? "youtube" : fb ? "facebook" : "",
+        });
+        toast("✅ Main Office Listing सेव हुई और Home Page पर सबसे ऊपर लाइव है!");
+        break;
+      }
+      case "adm-add-listing-v2": {
+        const listingType = String(fd.get("listingType") || "text");
+        const sourceType = String(fd.get("sourceType") || "org");
+        const targetUserId = String(fd.get("targetUserId") || "");
+        const authorDisplayName = String(fd.get("authorDisplayName") || "").trim();
+        if (sourceType === "org" && !authorDisplayName) {
+          throw new Error("कृपया Display Name / प्रस्तुतकर्ता नाम अवश्य लिखें।");
+        }
+        if (sourceType === "behalf" && !targetUserId && !authorDisplayName) {
+          throw new Error("कृपया कोई मौजूदा सदस्य चुनें या Display Name लिखें।");
+        }
+        let image = "";
+        const f = form.querySelector('[name="imageFile"]')?.files?.[0];
+        if (f) {
+          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          image = up.url;
+        }
+        if (listingType === "photo" && !image) {
+          throw new Error("कृपया Photo Listing के लिए एक फ़ोटो अपलोड करें।");
+        }
+        const vUrl = String(fd.get("videoUrl") || "").trim();
+        const yt = listingType === "video" ? parseYouTubeId(vUrl) : "";
+        const fb = listingType === "video" && !yt ? parseFacebookVideoUrl(vUrl) : "";
+        if (listingType === "video" && !yt && !fb) {
+          throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
+        }
+        const created = addListing({
+          listingType,
+          sourceType,
+          isDemo: false,
+          targetUserId,
+          authorDisplayName,
+          title: fd.get("title"),
+          description: fd.get("description"),
+          videoUrl: vUrl,
+          videoType: yt ? "youtube" : fb ? "facebook" : "",
+          image,
+          aspectRatio: String(fd.get("aspectRatio") || "16:9"),
+          location: fd.get("location"),
+          status: "approved",
+          published: fd.get("published") !== "false",
+        });
+        toast(
+          created.sourceType === "org"
+            ? `✅ संगठन की ओर से (${created.authorDisplayName}) लिस्टिंग सेव हुई!`
+            : created.sourceType === "behalf"
+            ? `✅ सदस्य (${created.authorDisplayName}) की ओर से लिस्टिंग सेव हुई!`
+            : `✅ ${listingType === "photo" ? "Photo Listing (Home + Gallery)" : "लिस्टिंग"} सेव हुई!`
+        );
+        setAdminMod("listing", { mode: listingType, sourceType });
+        break;
+      }
+      case "adm-appoint-officer": {
+        let photo = "";
+        const f = form.querySelector('[name="photoFile"]')?.files?.[0];
+        if (f) {
+          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          photo = up.url;
+        }
+        const off = adminAppointOfficer({
+          userId: String(fd.get("userId") || ""),
+          designation: String(fd.get("designation") || ""),
+          level: String(fd.get("level") || "District"),
+          bio: String(fd.get("bio") || ""),
+          photo,
+        });
+        toast(`✅ ${off.userName} को '${off.designation}' नियुक्त किया गया! ID Card स्वतः अपडेट हुआ।`);
+        setAdminMod("officers", {});
+        break;
+      }
+      case "adm-save-officer": {
+        const patch = {
+          userName: String(fd.get("userName") || "").trim(),
+          designation: String(fd.get("designation") || "").trim(),
+          level: String(fd.get("level") || "District"),
+          bio: String(fd.get("bio") || "").trim(),
+        };
+        const f = form.querySelector('[name="photoFile"]')?.files?.[0];
+        if (f) {
+          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          patch.photo = up.url;
+        }
+        adminUpdateOfficer(String(fd.get("appId")), patch);
+        setAdminMod("officers", {});
+        toast("✅ पदाधिकारी प्रोफ़ाइल व फ़ोटो अपडेट हुई!");
+        break;
+      }
+      case "adm-add-poll": {
+        const options = [];
+        for (let i = 0; i < 4; i++) {
+          const nm = String(fd.get(`optName_${i}`) || "").trim();
+          if (!nm) continue;
+          let photo = "";
+          const f = form.querySelector(`[name="optPhoto_${i}"]`)?.files?.[0];
+          if (f) {
+            const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+            photo = up.url;
+          }
+          options.push({ name: nm, photo });
+        }
+        const customHrs = Number(fd.get("customHours") || 0);
+        const durHrs = customHrs > 0 ? customHrs : Number(fd.get("durationHours") || 24);
+        addPoll({
+          heading: fd.get("heading"),
+          subject: fd.get("subject"),
+          question: fd.get("question"),
+          durationHours: durHrs,
+          showResults: Boolean(form.querySelector('[name="showResults"]')?.checked),
+          options,
+        });
+        toast("✅ Election / Poll सफलतापूर्वक प्रकाशित हुआ!");
+        setAdminMod("polls", {});
+        break;
+      }
+      case "adm-save-contact":
+        saveContactSettings({
+          officeAddress: fd.get("officeAddress"),
+          helplinePhone: fd.get("helplinePhone"),
+          supportWhatsApp: fd.get("supportWhatsApp"),
+          supportEmail: fd.get("supportEmail"),
+        });
+        toast("✅ Address व Contact जानकारी अपडेट हुई (केवल User Profile Page पर दिखेगी)।");
         break;
     }
   } catch (err) {

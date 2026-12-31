@@ -35,20 +35,24 @@ export const ADMIN_ROLES = {
 
 export const ADMIN_MODULES_META = [
   { id: "dashboard", label: "Dashboard", hi: "डैशबोर्ड", group: "मुख्य" },
-  { id: "analytics", label: "Reports & Analytics", hi: "रिपोर्ट्स एवं आँकड़े", group: "मुख्य" },
-  { id: "users", label: "Users", hi: "यूज़र प्रबंधन", group: "सदस्यता" },
+  { id: "design", label: "Header, Branding & Design", hi: "Header, Branding & Design", group: "मुख्य नियंत्रण" },
+  { id: "mainoffice", label: "Admin Main Office Listing", hi: "Main Office Listing", group: "मुख्य नियंत्रण" },
+  { id: "listing", label: "Listing Management", hi: "Listing Management", group: "मुख्य नियंत्रण" },
+  { id: "users", label: "Members Management", hi: "Members Management", group: "मुख्य नियंत्रण" },
+  { id: "officers", label: "Officer Management", hi: "पदाधिकारी Management", group: "मुख्य नियंत्रण" },
+  { id: "polls", label: "Election / Poll Management", hi: "Election / Poll", group: "मुख्य नियंत्रण" },
+  { id: "contact", label: "Address & Contact Settings", hi: "Address एवं Contact", group: "मुख्य नियंत्रण" },
+  { id: "analytics", label: "Reports & Analytics", hi: "रिपोर्ट्स एवं आँकड़े", group: "अधिक सेटिंग्स" },
   { id: "membership", label: "Membership Approval", hi: "सदस्यता स्वीकृति", group: "सदस्यता" },
   { id: "directory", label: "Members Directory", hi: "लोकेशन-वाइज डायरेक्टरी", group: "सदस्यता" },
   { id: "idcards", label: "ID Cards", hi: "डिजिटल ID कार्ड", group: "सदस्यता" },
   { id: "org", label: "Organization & Committees", hi: "संगठन व समितियाँ", group: "संगठन" },
   { id: "leaders", label: "Leader Applications", hi: "पदाधिकारी आवेदन", group: "संगठन" },
-  { id: "officers", label: "Officer Management", hi: "नियुक्त पदाधिकारी", group: "संगठन" },
   { id: "leaderreq", label: "Leader Requests", hi: "पदाधिकारी अनुरोध", group: "संगठन" },
   { id: "designations", label: "Designations", hi: "पदनाम प्रबंधन", group: "संगठन" },
   { id: "hierarchy", label: "Hierarchy & Locations", hi: "संगठन संरचना व क्षेत्र", group: "संगठन" },
   { id: "banners", label: "Banner Management", hi: "बैनर प्रबंधन", group: "कंटेंट" },
   { id: "posts", label: "Post & Content Management", hi: "पोस्ट व कंटेंट", group: "कंटेंट" },
-  { id: "listing", label: "Listing Management", hi: "लिस्टिंग प्रबंधन", group: "कंटेंट" },
   { id: "categories", label: "Categories & Subcategories", hi: "श्रेणी (Categories)", group: "कंटेंट" },
   { id: "content", label: "Announcements & Notices", hi: "घोषणाएँ व सूचना पट्टी", group: "कंटेंट" },
   { id: "gallery", label: "Gallery & Media", hi: "गैलरी व मीडिया", group: "कंटेंट" },
@@ -199,21 +203,38 @@ export const SEED_GALLERY = [
 
 export const SEED_HOME_SECTIONS = [
   { id: "carousel", label: "मुख्य बैनर स्लाइडर", title: "मुख्य बैनर", enabled: true, order: 1 },
-  { id: "notices", label: "आधिकारिक घोषणाएँ / नोटिस", title: "ताज़ा घोषणाएँ", enabled: true, order: 2 },
-  { id: "membershipBanner", label: "निःशुल्क सदस्यता CTA बैनर", title: "सदस्यता जुड़ें", enabled: true, order: 3 },
-  { id: "quickGrid", label: "त्वरित सेवा टाइल्स (4 कार्ड)", title: "त्वरित सेवाएँ", enabled: true, order: 4 },
-  { id: "listingsSection", label: "लिस्टिंग्स एवं सेवा निर्देशिका", title: "प्रमुख सेवाएँ एवं लिस्टिंग्स", enabled: true, order: 5 },
-  { id: "feedSection", label: "सामुदायिक पोस्ट व वीडियो फ़ीड", title: "सामुदायिक संदेश एवं वीडियो फ़ीड", enabled: true, order: 6 },
-  { id: "orgStats", label: "संगठन आँकड़े व लिंक", title: "अखिल भारतीय संगठन झलक", enabled: true, order: 7 },
-  { id: "committeesSection", label: "समितियाँ एवं प्रकोष्ठ", title: "प्रमुख समितियाँ व प्रकोष्ठ", enabled: true, order: 8 },
-  { id: "gallerySection", label: "फ़ोटो गैलरी", title: "सामुदायिक गैलरी", enabled: true, order: 9 },
+  { id: "quickGrid", label: "4 मुख्य बॉक्स (ID Card, Listing, Member List, Gallery)", title: "मुख्य सेवाएँ", enabled: true, order: 2 },
+  { id: "mainOfficeSection", label: "Admin मुख्य कार्यालय लिस्टिंग (Main Office)", title: "मुख्य कार्यालय सूचना", enabled: true, order: 3 },
+  { id: "pollsSection", label: "सक्रिय चुनाव / मतदान (Election / Poll)", title: "सक्रिय मतदान / पोल", enabled: true, order: 4 },
+  { id: "feedSection", label: "प्रकाशित लिस्टिंग्स (पदाधिकारी व स्वीकृत User लिस्टिंग)", title: "ताज़ा लिस्टिंग्स", enabled: true, order: 5 },
+  { id: "gallerySection", label: "फ़ोटो गैलरी", title: "गैलरी झलक", enabled: true, order: 6 },
+  { id: "notices", label: "आधिकारिक घोषणाएँ / नोटिस", title: "ताज़ा घोषणाएँ", enabled: false, order: 7 },
+  { id: "membershipBanner", label: "निःशुल्क सदस्यता CTA बैनर", title: "सदस्यता जुड़ें", enabled: false, order: 8 },
+  { id: "listingsSection", label: "अतिरिक्त सेवा निर्देशिका ग्रिड", title: "प्रमुख सेवाएँ एवं लिस्टिंग्स", enabled: false, order: 9 },
+  { id: "orgStats", label: "संगठन आँकड़े व लिंक", title: "अखिल भारतीय संगठन झलक", enabled: false, order: 10 },
+  { id: "committeesSection", label: "समितियाँ एवं प्रकोष्ठ", title: "प्रमुख समितियाँ व प्रकोष्ठ", enabled: false, order: 11 },
 ];
 
+export const SEED_MAIN_OFFICE = {
+  id: "main_office",
+  title: "ब्राह्मण एकता केंद्रीय कार्यालय — आधिकारिक संदेश",
+  body: "संगठन अनेक – मंच एक – संकल्प एक! सभी सदस्यों एवं पदाधिकारियों का अखिल भारतीय ब्राह्मण एकता डिजिटल प्लेटफॉर्म पर हार्दिक स्वागत है। यहाँ से केवल सत्यापित मुख्य कार्यालय एवं स्वीकृत लिस्टिंग्स ही प्रकाशित होती हैं।",
+  image: "./assets/banner-hero.jpg",
+  aspectRatio: "16:9",
+  videoUrl: "",
+  videoType: "",
+  published: true,
+  active: true,
+  updatedAt: Date.now(),
+};
+
+export const SEED_POLLS = [];
+
 export const SEED_MENU_ITEMS = [
-  { id: "m_id", screen: "idcard", label: "ID कार्ड", sub: "QR डिजिटल कार्ड", icon: "id", theme: "green", enabled: true, order: 1 },
-  { id: "m_lst", screen: "listings", label: "लिस्टिंग्स", sub: "सेवाएँ व सहयोग", icon: "file", theme: "maroon", enabled: true, order: 2 },
-  { id: "m_dir", screen: "members", label: "सदस्य सूची", sub: "सदस्य खोजें", icon: "users", theme: "sky", enabled: true, order: 3 },
-  { id: "m_gal", screen: "gallery", label: "गैलरी", sub: "फ़ोटो व मीडिया", icon: "sparkles", theme: "gold", enabled: true, order: 4 },
+  { id: "m_id", screen: "idcard", label: "ID Card", sub: "डिजिटल परिचय पत्र", icon: "id", theme: "green", enabled: true, order: 1 },
+  { id: "m_lst", screen: "listings", label: "Listing", sub: "सभी प्रकाशित लिस्टिंग", icon: "file", theme: "maroon", enabled: true, order: 2 },
+  { id: "m_dir", screen: "members", label: "Member List", sub: "सदस्य सूची देखें", icon: "users", theme: "sky", enabled: true, order: 3 },
+  { id: "m_gal", screen: "gallery", label: "Gallery", sub: "फ़ोटो व मीडिया", icon: "sparkles", theme: "gold", enabled: true, order: 4 },
 ];
 
 export const SEED_DESIGNATIONS = [

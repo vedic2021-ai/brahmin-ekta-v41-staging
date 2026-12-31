@@ -1780,3 +1780,204 @@ ul, ol { margin: 0; padding-left: 20px; }
   transition: transform 0.16s ease;
 }
 details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
+
+/* ============================================================================
+   v4.1.2 — White Conch Registration, Clean Footer, Aspect Ratios, Side Banners,
+   Main Office / DEMO Badges, Election Polls & Compact 8-Button Admin Hub
+   ============================================================================ */
+.be-auth-card--premium {
+  border: 2px solid rgba(212, 175, 55, 0.72);
+  box-shadow: 0 22px 54px rgba(74, 11, 19, 0.18);
+}
+.be-auth-hero--reg {
+  background: linear-gradient(150deg, #3D070E 0%, #6B141E 58%, #B84C0C 100%);
+  padding: 28px 20px 24px;
+}
+.be-reg-emblem-wrap {
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  padding: 4px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 70%);
+  box-shadow: 0 0 26px rgba(255, 255, 255, 0.35), 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.be-reg-emblem-white {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+/* Clean Minimal Footer (ZERO address/phone/clutter) */
+.be-footer--clean { padding: 16px 14px calc(var(--bnav-h) + 16px); }
+@media (min-width: 900px) { .be-footer--clean { padding: 18px 20px; } }
+.be-footer__inner--clean {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.be-footer--clean .be-footer__copy {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* Hero + Side Banners */
+.be-hero-with-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+}
+.be-hero-with-side > * {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (min-width: 900px) {
+  .be-hero-with-side {
+    grid-template-columns: minmax(0, 1fr) 260px;
+    align-items: stretch;
+  }
+}
+.be-side-banners {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .be-side-banners { grid-template-columns: 1fr; }
+}
+.be-side-banner {
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  border-radius: var(--r-md);
+  min-height: 108px;
+  padding: 12px;
+  color: #fff;
+  text-align: left;
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 5px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+.be-side-banner .be-chip {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+}
+.be-side-banner b { font-size: 13.5px; line-height: 1.25; }
+
+/* Main Office Listing Highlight */
+.be-main-office-card {
+  border: 2px solid var(--be-gold);
+  background: linear-gradient(180deg, #FFFDF5 0%, #FFF5E1 100%);
+  box-shadow: 0 10px 26px rgba(107, 20, 30, 0.12);
+}
+
+/* Aspect Ratio Media Wrappers (1:1, 16:9, 9:16) */
+.be-media-ar {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #23060A;
+  display: grid;
+  place-items: center;
+  margin-top: 8px;
+}
+.be-media-ar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.be-media-ar.is-ar-16x9 { aspect-ratio: 16 / 9; }
+.be-media-ar.is-ar-1x1 { aspect-ratio: 1 / 1; max-width: 440px; margin-left: auto; margin-right: auto; }
+.be-media-ar.is-ar-9x16 { aspect-ratio: 9 / 16; max-width: 280px; margin-left: auto; margin-right: auto; }
+
+/* Election / Poll Card */
+.be-poll-card {
+  border: 1.5px solid rgba(107, 20, 30, 0.2);
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFF8EE 100%);
+}
+.be-poll-opts { display: grid; gap: 8px; margin-top: 10px; }
+.be-poll-opt {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--be-border-strong);
+  border-radius: 12px;
+  background: #fff;
+}
+.be-poll-opt.is-voted {
+  border-color: #147A46;
+  box-shadow: 0 0 0 1px rgba(20, 122, 70, 0.2);
+}
+.be-poll-opt__bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, rgba(232, 106, 23, 0.16), rgba(212, 175, 55, 0.22));
+  transition: width 0.3s ease;
+  pointer-events: none;
+}
+.be-poll-opt__inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.be-poll-opt__img {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--be-gold);
+  flex-shrink: 0;
+}
+
+/* Compact 8-Button Admin Hub */
+.be-dgrid--compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 640px) {
+  .be-dgrid--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.be-adm-qhub--8 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 520px) {
+  .be-adm-qhub--8 { grid-template-columns: 1fr; }
+}
+.be-adm-qtile--big {
+  padding: 15px 14px;
+}
+.be-adm-qtile--big .be-adm-qtile__ic {
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
+}
+.be-adm-qtile--big .be-adm-qtile__txt b {
+  font-size: 13.5px;
+}
+
+/* Profile Office Box */
+.be-profile-office {
+  border-left: 4px solid var(--be-maroon);
+  background: linear-gradient(180deg, #FFFDF8 0%, #FFF4E4 100%);
+}
+/* Make Admin Header Install Button neatly fit mobile */
+.be-admin-hdr__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
