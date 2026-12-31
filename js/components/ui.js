@@ -493,45 +493,53 @@ export function listingFeedCardHtml(l, playingVideoId = "", { isMainOffice = fal
 
 export function pollCardHtml(p) {
   const u = currentUser();
-  const expired = p.status !== "active" || (p.endAt && Date.now() > p.endAt);
+  const now = Date.now();
+  const notStarted = Boolean(p.startAt && now < p.startAt);
+  const expired = p.status !== "active" || (p.endAt && now > p.endAt);
   const userVoteOptId = u && p.voters ? p.voters[u.id] : "";
   const totalVotes = (p.options || []).reduce((acc, o) => acc + Number(o.votes || 0), 0);
   const showPct = Boolean(p.showResults && (userVoteOptId || expired));
-  const msLeft = Math.max(0, (p.endAt || 0) - Date.now());
+  const msLeft = Math.max(0, (p.endAt || 0) - now);
   const hrsLeft = Math.floor(msLeft / 3600000);
   const minsLeft = Math.floor((msLeft % 3600000) / 60000);
+  const statusChip = notStarted
+    ? `<span class="be-chip be-chip--sky">⏳ प्रारंभ: ${new Date(p.startAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span>`
+    : expired
+    ? `<span class="be-chip be-chip--red">मतदान समाप्त</span>`
+    : `<span class="be-chip be-chip--saffron">🗳️ सक्रिय · ${hrsLeft}घं ${minsLeft}मि शेष</span>`;
+  const opts = p.options || [];
 
   return `
     <article class="be-card be-poll-card" data-poll="${esc(p.id)}">
-      <div class="be-row-between" style="gap:8px;margin-bottom:6px">
-        <span class="be-chip ${expired ? "be-chip--red" : "be-chip--saffron"}">${expired ? "मतदान समाप्त" : `🗳️ सक्रिय · ${hrsLeft}घं ${minsLeft}मि शेष`}</span>
-        <span class="be-hint">${totalVotes} कुल मत</span>
+      <div class="be-row-between" style="gap:6px;margin-bottom:5px">
+        ${statusChip}
+        <span class="be-hint">${opts.length} उम्मीदवार · ${totalVotes} मत</span>
       </div>
-      <h3 style="color:#4A0B13;font-size:16.5px">${esc(p.heading)}</h3>
-      ${p.subject ? `<p class="be-hint"><b>पद / विषय:</b> ${esc(p.subject)}</p>` : ""}
-      ${p.question ? `<p style="font-size:13.5px;margin:6px 0 10px;font-weight:600">${esc(p.question)}</p>` : ""}
-      <div class="be-poll-opts">
-        ${(p.options || [])
+      <h3 style="color:#4A0B13;font-size:14.5px;margin:0 0 2px">${esc(p.heading)}</h3>
+      ${p.subject ? `<p class="be-hint" style="margin:0"><b>पद / विषय:</b> ${esc(p.subject)}</p>` : ""}
+      ${p.question ? `<p style="font-size:12.5px;margin:5px 0 8px;font-weight:600">${esc(p.question)}</p>` : ""}
+      <div class="be-poll-opts ${opts.length > 6 ? "be-poll-opts--scroll" : ""}">
+        ${opts
           .map((o) => {
             const pct = totalVotes > 0 ? Math.round(((o.votes || 0) / totalVotes) * 100) : 0;
             const votedThis = userVoteOptId === o.id;
-            const canVote = Boolean(u && !userVoteOptId && !expired);
+            const canVote = Boolean(u && !userVoteOptId && !expired && !notStarted);
             return `
               <div class="be-poll-opt ${votedThis ? "is-voted" : ""}">
                 ${showPct ? `<div class="be-poll-opt__bar" style="width:${pct}%"></div>` : ""}
                 <div class="be-poll-opt__inner">
-                  <div class="be-row" style="gap:10px;flex:1;min-width:0">
+                  <div class="be-row" style="gap:8px;flex:1;min-width:0;flex-wrap:nowrap">
                     ${safeUrl(o.photo) ? `<img class="be-poll-opt__img" src="${esc(safeUrl(o.photo))}" alt="${esc(o.name)}" />` : avatarHtml({ name: o.name })}
-                    <div style="min-width:0">
-                      <b>${esc(o.name)} ${votedThis ? "✓" : ""}</b>
-                      ${showPct ? `<small class="be-muted" style="display:block">${o.votes || 0} मत (${pct}%)</small>` : ""}
+                    <div style="min-width:0;flex:1">
+                      <b style="font-size:12.5px;overflow-wrap:anywhere">${esc(o.name)} ${votedThis ? "✓" : ""}</b>
+                      ${showPct ? `<small class="be-muted" style="display:block;font-size:10.5px">${o.votes || 0} मत (${pct}%)</small>` : ""}
                     </div>
                   </div>
                   ${
                     canVote
                       ? `<button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="vote-poll" data-pid="${esc(p.id)}" data-oid="${esc(o.id)}">वोट दें</button>`
                       : votedThis
-                      ? `<span class="be-chip be-chip--green" style="font-size:10.5px">आपका वोट</span>`
+                      ? `<span class="be-chip be-chip--green" style="font-size:10px">आपका वोट</span>`
                       : ""
                   }
                 </div>
@@ -539,7 +547,7 @@ export function pollCardHtml(p) {
           })
           .join("")}
       </div>
-      ${userVoteOptId && !p.showResults ? `<p class="be-hint" style="margin-top:8px">✅ आपका वोट दर्ज हो गया। परिणाम Admin की अनुमति के बाद दिखेंगे।</p>` : ""}
+      ${userVoteOptId && !p.showResults ? `<p class="be-hint" style="margin-top:6px">✅ आपका वोट दर्ज हो गया। परिणाम Admin की अनुमति के बाद दिखेंगे।</p>` : ""}
     </article>
   `;
 }

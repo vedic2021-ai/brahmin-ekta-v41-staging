@@ -81,6 +81,7 @@ import {
   saveMainOffice,
   toggleMainOffice,
   addPoll,
+  updatePoll,
   deletePoll,
   castPollVote,
   togglePollStatus,
@@ -1109,6 +1110,52 @@ document.addEventListener("click", async (e) => {
         removeOfficer(btn.dataset.id);
         toast("पदाधिकारी पद हटाया गया (ID Card पुनः सदस्य)।");
         break;
+      case "adm-poll-add-opt": {
+        const listEl = document.getElementById("poll-options-list");
+        if (!listEl) break;
+        const rows = listEl.querySelectorAll("[data-opt-row]");
+        const idx = rows.length;
+        const div = document.createElement("div");
+        div.className = "be-poll-opt-row";
+        div.setAttribute("data-opt-row", "");
+        div.innerHTML = `
+          <input type="hidden" name="optId[]" value="" />
+          <input type="hidden" name="optExistingPhoto[]" value="" />
+          <span class="be-poll-opt-num">#${idx + 1}</span>
+          <div class="be-poll-opt-thumb"><span>📷</span></div>
+          <div class="be-poll-opt-fields">
+            <input name="optName[]" value="" placeholder="उम्मीदवार / विकल्प का नाम *" required />
+            <input class="be-poll-opt-file" name="optPhoto_${idx}" data-opt-file type="file" accept="image/jpeg,image/png,image/webp" title="उम्मीदवार फ़ोटो (JPG/PNG/WebP)" />
+          </div>
+          <button type="button" class="be-btn be-btn--danger be-btn--sm be-poll-rm-btn" data-act="adm-poll-rm-opt" title="उम्मीदवार हटाएँ">✕</button>
+        `;
+        listEl.appendChild(div);
+        const cntEl = document.getElementById("poll-opt-count");
+        if (cntEl) cntEl.textContent = String(listEl.querySelectorAll("[data-opt-row]").length);
+        div.querySelector('input[name="optName[]"]')?.focus();
+        break;
+      }
+      case "adm-poll-rm-opt": {
+        const listEl = document.getElementById("poll-options-list");
+        const row = btn.closest("[data-opt-row]");
+        if (!listEl || !row) break;
+        const rows = listEl.querySelectorAll("[data-opt-row]");
+        if (rows.length <= 2) {
+          toast("⚠️ कम से कम 2 उम्मीदवार आवश्यक हैं।");
+          break;
+        }
+        row.remove();
+        listEl.querySelectorAll("[data-opt-row]").forEach((r, i) => {
+          const num = r.querySelector(".be-poll-opt-num");
+          if (num) num.textContent = `#${i + 1}`;
+        });
+        const cntEl = document.getElementById("poll-opt-count");
+        if (cntEl) cntEl.textContent = String(listEl.querySelectorAll("[data-opt-row]").length);
+        break;
+      }
+      case "adm-edit-poll":
+        setAdminMod("polls", { editPollId: btn.dataset.id });
+        break;
       case "adm-poll-toggle":
         togglePollStatus(btn.dataset.id);
         toast("Poll स्थिति अपडेट हुई!");
@@ -1128,9 +1175,56 @@ document.addEventListener("click", async (e) => {
 });
 
 // ============================================================================
-// CASCADING ALL INDIA LOCATION DROPDOWN HANDLER
+// CASCADING ALL INDIA LOCATION + LIVE IMAGE PREVIEW HANDLERS
 // ============================================================================
 document.addEventListener("change", (e) => {
+  // Live Profile Photo Preview + Validation (JPG/PNG/WebP, max 5 MB)
+  if (e.target.id === "ep-photo") {
+    const file = e.target.files?.[0];
+    const statusEl = document.getElementById("ep-photo-status");
+    const previewEl = document.getElementById("ep-photo-preview");
+    if (!file) return;
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    if (!allowed.includes(String(file.type || "").toLowerCase()) && !/\.(jpe?g|png|webp)$/i.test(file.name || "")) {
+      e.target.value = "";
+      if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#C82333"; statusEl.textContent = "⛔ केवल JPG, PNG या WebP फ़ोटो चुनें।"; }
+      toast("⛔ केवल JPG, PNG या WebP फ़ोटो चुनें।");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      e.target.value = "";
+      if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#C82333"; statusEl.textContent = "⛔ फ़ोटो 5 MB से छोटी होनी चाहिए।"; }
+      toast("⛔ फ़ोटो 5 MB से छोटी होनी चाहिए।");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (previewEl) previewEl.innerHTML = `<img src="${reader.result}" alt="Preview" />`;
+      if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#147A46"; statusEl.textContent = `✅ फ़ोटो तैयार (${formatBytes(file.size)}) — 'परिवर्तन सुरक्षित करें' दबाएँ।`; }
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+
+  // Live Poll Candidate Thumbnail Preview
+  if (e.target.matches("[data-opt-file]")) {
+    const file = e.target.files?.[0];
+    const row = e.target.closest("[data-opt-row]");
+    const thumbEl = row?.querySelector(".be-poll-opt-thumb");
+    if (!file || !thumbEl) return;
+    if (file.size > 5 * 1024 * 1024) {
+      e.target.value = "";
+      toast("⛔ उम्मीदवार फ़ोटो 5 MB से छोटी होनी चाहिए।");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      thumbEl.innerHTML = `<img src="${reader.result}" alt="" />`;
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+
   const sel = e.target.closest("[data-loc-change]");
   if (!sel) return;
   const prefix = sel.dataset.prefix;
@@ -1286,12 +1380,16 @@ document.addEventListener("submit", async (e) => {
         break;
       case "edit-profile": {
         const location = readLocationFromForm(form, "eploc");
-        let photo = undefined;
+        let photo = form.querySelector('[name="removePhoto"]')?.checked ? "" : undefined;
         const f = form.querySelector('[name="photoFile"]')?.files?.[0];
         if (f) {
-          const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => {
-            mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; });
-          });
+          const up = await uploadImageWithGuard(
+            f,
+            { ...(db.settings.uploadCfg || {}), maxDim: 480, quality: 0.78, maxBytes: 5 * 1024 * 1024 },
+            (used) => {
+              mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; });
+            }
+          );
           photo = up.url;
           toast(`फ़ोटो तैयार (${formatBytes(up.compressedBytes)} — ${up.provider})`);
         }
@@ -1897,30 +1995,61 @@ document.addEventListener("submit", async (e) => {
         toast("✅ पदाधिकारी प्रोफ़ाइल व फ़ोटो अपडेट हुई!");
         break;
       }
-      case "adm-add-poll": {
+      case "adm-add-poll":
+      case "adm-save-poll": {
+        const rows = Array.from(form.querySelectorAll("[data-opt-row]"));
         const options = [];
-        for (let i = 0; i < 4; i++) {
-          const nm = String(fd.get(`optName_${i}`) || "").trim();
+        for (const row of rows) {
+          const nm = String(row.querySelector('input[name="optName[]"]')?.value || "").trim();
           if (!nm) continue;
-          let photo = "";
-          const f = form.querySelector(`[name="optPhoto_${i}"]`)?.files?.[0];
+          const existingId = String(row.querySelector('input[name="optId[]"]')?.value || "").trim();
+          let photo = String(row.querySelector('input[name="optExistingPhoto[]"]')?.value || "").trim();
+          const f = row.querySelector('input[data-opt-file]')?.files?.[0];
           if (f) {
-            const up = await uploadImageWithGuard(f, db.settings.uploadCfg, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+            const up = await uploadImageWithGuard(
+              f,
+              { ...(db.settings.uploadCfg || {}), maxDim: 400, quality: 0.76, maxBytes: 5 * 1024 * 1024 },
+              (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; })
+            );
             photo = up.url;
           }
-          options.push({ name: nm, photo });
+          options.push({ ...(existingId ? { id: existingId } : {}), name: nm, photo });
         }
-        const customHrs = Number(fd.get("customHours") || 0);
-        const durHrs = customHrs > 0 ? customHrs : Number(fd.get("durationHours") || 24);
-        addPoll({
-          heading: fd.get("heading"),
-          subject: fd.get("subject"),
-          question: fd.get("question"),
-          durationHours: durHrs,
-          showResults: Boolean(form.querySelector('[name="showResults"]')?.checked),
-          options,
-        });
-        toast("✅ Election / Poll सफलतापूर्वक प्रकाशित हुआ!");
+        const startStr = String(fd.get("startAtInput") || "").trim();
+        const endStr = String(fd.get("endAtInput") || "").trim();
+        const parsedStart = startStr ? new Date(startStr).getTime() : 0;
+        const parsedEnd = endStr ? new Date(endStr).getTime() : 0;
+        const durHrs = Math.max(1, Number(fd.get("durationHours") || 24));
+        const showResults = Boolean(form.querySelector('[name="showResults"]')?.checked);
+
+        if (type === "adm-save-poll") {
+          const pollId = String(fd.get("pollId") || "");
+          const startAt = parsedStart > 0 && !Number.isNaN(parsedStart) ? parsedStart : Date.now();
+          const endAt = parsedEnd > startAt && !Number.isNaN(parsedEnd) ? parsedEnd : startAt + durHrs * 3600000;
+          updatePoll(pollId, {
+            heading: String(fd.get("heading") || "").trim(),
+            subject: String(fd.get("subject") || "").trim(),
+            question: String(fd.get("question") || "").trim(),
+            startAt,
+            endAt,
+            durationHours: durHrs,
+            showResults,
+            options,
+          });
+          toast(`✅ Election / Poll अपडेट हुआ (${options.length} उम्मीदवार)!`);
+        } else {
+          addPoll({
+            heading: fd.get("heading"),
+            subject: fd.get("subject"),
+            question: fd.get("question"),
+            startAt: parsedStart > 0 && !Number.isNaN(parsedStart) ? parsedStart : 0,
+            customEndAt: parsedEnd > 0 && !Number.isNaN(parsedEnd) ? parsedEnd : 0,
+            durationHours: durHrs,
+            showResults,
+            options,
+          });
+          toast(`✅ Election / Poll प्रकाशित हुआ (${options.length} उम्मीदवार)!`);
+        }
         setAdminMod("polls", {});
         break;
       }

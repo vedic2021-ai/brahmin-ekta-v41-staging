@@ -523,7 +523,7 @@ export function sanitizeHistoryParams(params = {}) {
     "album", "level", "tab", "replyTo", "mobile", "userName", "type",
     "mode", "sourceType", "mq", "preselectUserId", "editOfficerId", "displayName",
     "editBannerId", "editPostId", "editListingId", "editCatId",
-    "editAnnId", "editGalId", "editComId", "editDesigId",
+    "editAnnId", "editGalId", "editComId", "editDesigId", "editPollId",
   ];
   const out = {};
   for (const k of allow) {
@@ -1957,7 +1957,7 @@ export function toggleMainOffice(key = "published") {
 // ============================================================================
 // v4.1.2 — ELECTION / POLL MANAGEMENT
 // ============================================================================
-export function addPoll({ heading, subject, question, durationHours = 24, customEndAt = 0, showResults = true, options = [] }) {
+export function addPoll({ heading, subject, question, durationHours = 24, startAt = 0, customEndAt = 0, showResults = true, options = [] }) {
   const actor = currentUser();
   if (!canAccessAdmin(actor)) throw new Error("केवल Admin चुनाव/पोल बना सकते हैं।");
   if (!String(heading || "").trim()) throw new Error("कृपया चुनाव/पोल की हेडिंग लिखें।");
@@ -1973,7 +1973,10 @@ export function addPoll({ heading, subject, question, durationHours = 24, custom
   if (cleanOpts.length < 2) throw new Error("कृपया कम से कम 2 उम्मीदवार या विकल्प जोड़ें।");
 
   const hrs = Math.max(1, Number(durationHours || 24));
-  const endAt = customEndAt && customEndAt > Date.now() ? customEndAt : Date.now() + hrs * 3600000;
+  const resolvedStart = startAt && Number(startAt) > 0 ? Number(startAt) : Date.now();
+  const resolvedEnd = customEndAt && Number(customEndAt) > resolvedStart
+    ? Number(customEndAt)
+    : resolvedStart + hrs * 3600000;
   const poll = {
     id: uid("pol"),
     heading: String(heading).trim(),
@@ -1985,14 +1988,14 @@ export function addPoll({ heading, subject, question, durationHours = 24, custom
     published: true,
     showResults: Boolean(showResults),
     durationHours: hrs,
-    startAt: Date.now(),
-    endAt,
+    startAt: resolvedStart,
+    endAt: resolvedEnd,
     createdAt: Date.now(),
     createdBy: actor?.name || "Admin",
   };
   if (!Array.isArray(db.polls)) db.polls = [];
   db.polls.unshift(poll);
-  addAudit("नया Election/Poll बनाया", poll.heading);
+  addAudit(`नया Election/Poll बनाया (${cleanOpts.length} उम्मीदवार)`, poll.heading);
   emit();
   return poll;
 }
@@ -2002,7 +2005,24 @@ export function updatePoll(id, patch) {
   if (!canAccessAdmin(actor)) return;
   const p = (db.polls || []).find((z) => z.id === id);
   if (!p) return;
-  Object.assign(p, patch);
+  if (Array.isArray(patch.options)) {
+    const prevMap = new Map((p.options || []).map((o) => [o.id, o]));
+    const cleanOpts = patch.options
+      .map((o, idx) => {
+        const prev = o.id ? prevMap.get(o.id) : null;
+        return {
+          id: o.id || uid("opt"),
+          name: String(o.name || "").trim(),
+          photo: o.photo || prev?.photo || "",
+          votes: prev ? Number(prev.votes || 0) : Number(o.votes || 0),
+          order: idx + 1,
+        };
+      })
+      .filter((o) => o.name);
+    if (cleanOpts.length < 2) throw new Error("कम से कम 2 उम्मीदवार अनिवार्य हैं।");
+    patch = { ...patch, options: cleanOpts };
+  }
+  Object.assign(p, patch, { updatedAt: Date.now() });
   addAudit("Election/Poll अपडेट किया", p.heading || id);
   emit();
 }
@@ -2039,7 +2059,11 @@ export function castPollVote(pollId, optionId) {
   if (!u) throw new Error("मतदान करने के लिए पहले लॉगिन करें।");
   const p = (db.polls || []).find((z) => z.id === pollId);
   if (!p) throw new Error("यह पोल उपलब्ध नहीं है।");
-  if (!p.published || p.status !== "active" || (p.endAt && Date.now() > p.endAt)) {
+  const now = Date.now();
+  if (p.startAt && now < p.startAt) {
+    throw new Error(`यह मतदान अभी प्रारंभ नहीं हुआ है (प्रारंभ: ${new Date(p.startAt).toLocaleString("en-IN")})।`);
+  }
+  if (!p.published || p.status !== "active" || (p.endAt && now > p.endAt)) {
     throw new Error("इस पोल का मतदान समय समाप्त हो चुका है या यह बंद है।");
   }
   if (!p.voters) p.voters = {};
@@ -2074,7 +2098,10 @@ export function adminAppointOfficer({ userId, designation, level = "District", b
   if (!u.isMember || u.memberStatus !== "approved") {
     u.isMember = true;
     u.memberStatus = "approved";
-    u.memberNo = u.memberNo || `BE-IND-${String((db.nextMemberSeq = Math.max(db.nextMemberSeq || 1, db.users.length + 1)) && db.nextMemberSeq++).padStart(4, "0")}`;
+    if (!u.memberNo) {
+      db.nextMemberSeq = Math.max(Number(db.nextMemberSeq || 1), db.users.length + 1);
+      u.memberNo = `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}`;
+    }
     u.memberSince = u.memberSince || new Date().toLocaleDateString("en-IN");
   }
   if (u.role !== "admin") u.role = "officer";

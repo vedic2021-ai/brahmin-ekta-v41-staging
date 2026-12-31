@@ -568,54 +568,88 @@ export function modOfficersV2(db, params = {}) {
 }
 
 // ============================================================================
-// 5. ELECTION / POLL MANAGEMENT
+// 5. ELECTION / POLL MANAGEMENT — DYNAMIC UNLIMITED CANDIDATES + START/END TIME
 // ============================================================================
-export function modPolls(db) {
+function toLocalDateTimeInput(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function pollOptRowHtml(idx, opt = {}) {
+  const thumb = safeUrl(opt.photo || "");
+  return `
+    <div class="be-poll-opt-row" data-opt-row>
+      <input type="hidden" name="optId[]" value="${esc(opt.id || "")}" />
+      <input type="hidden" name="optExistingPhoto[]" value="${esc(opt.photo || "")}" />
+      <span class="be-poll-opt-num">#${idx + 1}</span>
+      <div class="be-poll-opt-thumb">
+        ${thumb ? `<img src="${esc(thumb)}" alt="" />` : `<span>📷</span>`}
+      </div>
+      <div class="be-poll-opt-fields">
+        <input name="optName[]" value="${esc(opt.name || "")}" placeholder="उम्मीदवार / विकल्प का नाम *" required />
+        <input class="be-poll-opt-file" name="optPhoto_${idx}" data-opt-file type="file" accept="image/jpeg,image/png,image/webp" title="उम्मीदवार फ़ोटो (JPG/PNG/WebP)" />
+      </div>
+      <button type="button" class="be-btn be-btn--danger be-btn--sm be-poll-rm-btn" data-act="adm-poll-rm-opt" title="उम्मीदवार हटाएँ">✕</button>
+    </div>
+  `;
+}
+
+export function modPolls(db, params = {}) {
   const polls = db.polls || [];
+  const editPollId = params.editPollId || "";
+  const editing = editPollId ? polls.find((p) => p.id === editPollId) : null;
+  const formOpts = editing && (editing.options || []).length
+    ? editing.options
+    : [{ name: "" }, { name: "" }, { name: "" }, { name: "" }];
+  const formName = editing ? "adm-save-poll" : "adm-add-poll";
+
   return `
     <div class="be-stack">
       ${modHead(`ELECTION / POLL MANAGEMENT (${polls.length})`, "home", "User Poll देखें ↗")}
-      <form class="be-card be-stack-sm" data-form="adm-add-poll" id="poll-create-form">
-        <h3 class="be-card__title">🗳️ नया Election / Poll बनाएँ</h3>
-        <div class="be-grid-2">
-          <div class="be-field"><label>चुनाव / पोल Heading *</label><input name="heading" required placeholder="उदा. जिला युवा अध्यक्ष चुनाव 2026" /></div>
-          <div class="be-field"><label>पद / विषय (Post / Subject)</label><input name="subject" placeholder="उदा. जिला युवा अध्यक्ष" /></div>
+      <form class="be-card be-stack-sm" data-form="${formName}" id="poll-create-form">
+        ${editing ? `<input type="hidden" name="pollId" value="${esc(editing.id)}" />` : ""}
+        <div class="be-row-between">
+          <h3 class="be-card__title" style="margin:0">${editing ? `✏️ Poll संपादित करें: ${esc(editing.heading)}` : "🗳️ नया Election / Poll बनाएँ (असीमित उम्मीदवार)"}</h3>
+          ${editing ? `<button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="polls">नया बनाएँ</button>` : ""}
         </div>
-        <div class="be-field"><label>मतदान का सवाल (Question)</label><input name="question" placeholder="उदा. अपना पसंदीदा उम्मीदवार चुनें" /></div>
         <div class="be-grid-2">
-          <div class="be-field"><label>मतदान अवधि</label>
+          <div class="be-field"><label>चुनाव / पोल Heading *</label><input name="heading" value="${esc(editing?.heading || "")}" required placeholder="उदा. जिला युवा अध्यक्ष चुनाव 2026" /></div>
+          <div class="be-field"><label>पद / विषय (Post / Subject)</label><input name="subject" value="${esc(editing?.subject || "")}" placeholder="उदा. जिला युवा अध्यक्ष" /></div>
+        </div>
+        <div class="be-field"><label>मतदान का सवाल (Question)</label><input name="question" value="${esc(editing?.question || "")}" placeholder="उदा. अपना पसंदीदा उम्मीदवार चुनें" /></div>
+
+        <div class="be-grid-3">
+          <div class="be-field"><label>प्रारंभ समय (Start Time — वैकल्पिक)</label><input name="startAtInput" type="datetime-local" value="${esc(editing?.startAt ? toLocalDateTimeInput(editing.startAt) : "")}" /></div>
+          <div class="be-field"><label>समाप्ति समय (End Time — वैकल्पिक)</label><input name="endAtInput" type="datetime-local" value="${esc(editing?.endAt ? toLocalDateTimeInput(editing.endAt) : "")}" /></div>
+          <div class="be-field"><label>या त्वरित अवधि (घंटे)</label>
             <select name="durationHours">
-              <option value="24" selected>24 घंटे</option>
-              <option value="48">48 घंटे</option>
-              <option value="72">72 घंटे (3 दिन)</option>
-              <option value="168">7 दिन</option>
+              <option value="24" ${(editing?.durationHours || 24) == 24 ? "selected" : ""}>24 घंटे</option>
+              <option value="48" ${editing?.durationHours == 48 ? "selected" : ""}>48 घंटे</option>
+              <option value="72" ${editing?.durationHours == 72 ? "selected" : ""}>72 घंटे (3 दिन)</option>
+              <option value="168" ${editing?.durationHours == 168 ? "selected" : ""}>7 दिन</option>
             </select>
           </div>
-          <div class="be-field"><label>कस्टम घंटे (Optional)</label><input name="customHours" type="number" min="1" max="720" placeholder="उदा. 12 या 36" /></div>
         </div>
+
         <div class="be-stack-sm">
-          <b style="font-size:13px;color:#4A0B13">उम्मीदवार / विकल्प (कम से कम 2)</b>
-          <div id="poll-options-list" class="be-stack-sm">
-            <div class="be-grid-2">
-              <input name="optName_0" placeholder="उम्मीदवार / विकल्प 1 *" required style="min-height:38px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
-              <input name="optPhoto_0" type="file" accept="image/*" title="उम्मीदवार फ़ोटो (वैकल्पिक)" />
-            </div>
-            <div class="be-grid-2">
-              <input name="optName_1" placeholder="उम्मीदवार / विकल्प 2 *" required style="min-height:38px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
-              <input name="optPhoto_1" type="file" accept="image/*" title="उम्मीदवार फ़ोटो (वैकल्पिक)" />
-            </div>
-            <div class="be-grid-2">
-              <input name="optName_2" placeholder="उम्मीदवार / विकल्प 3 (वैकल्पिक)" style="min-height:38px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
-              <input name="optPhoto_2" type="file" accept="image/*" />
-            </div>
-            <div class="be-grid-2">
-              <input name="optName_3" placeholder="उम्मीदवार / विकल्प 4 (वैकल्पिक)" style="min-height:38px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
-              <input name="optPhoto_3" type="file" accept="image/*" />
-            </div>
+          <div class="be-row-between">
+            <b style="font-size:13px;color:#4A0B13">उम्मीदवार / विकल्प (<span id="poll-opt-count">${formOpts.length}</span> · कोई सीमा नहीं — 4, 6, 10, 12+ जोड़ें)</b>
+            <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-poll-add-opt">+ उम्मीदवार जोड़ें</button>
           </div>
+          <div id="poll-options-list" class="be-stack-sm">
+            ${formOpts.map((opt, idx) => pollOptRowHtml(idx, opt)).join("")}
+          </div>
+          <small class="be-hint">💡 प्रत्येक उम्मीदवार की फ़ोटो वैकल्पिक है (JPG/PNG/WebP · अधिकतम 5 MB)।</small>
         </div>
-        <label class="be-row" style="font-size:13px"><input type="checkbox" name="showResults" checked style="width:18px;height:18px" /> मतदान के बाद सदस्यों को प्रतिशत / परिणाम दिखाएँ</label>
-        <button type="submit" class="be-btn be-btn--primary" style="justify-self:start">🗳️ Election / Poll प्रकाशित करें</button>
+
+        <label class="be-row" style="font-size:12.5px"><input type="checkbox" name="showResults" ${editing ? (editing.showResults ? "checked" : "") : "checked"} style="width:16px;height:16px" /> मतदान के बाद सदस्यों को प्रतिशत / परिणाम दिखाएँ</label>
+        <div class="be-row">
+          <button type="submit" class="be-btn be-btn--primary">${editing ? "💾 बदलाव Save करें" : "🗳️ Election / Poll प्रकाशित करें"}</button>
+          ${editing ? `<button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="polls">रद्द करें</button>` : ""}
+        </div>
       </form>
 
       ${
@@ -623,25 +657,28 @@ export function modPolls(db) {
           ? polls
               .map((p) => {
                 const total = (p.options || []).reduce((acc, o) => acc + Number(o.votes || 0), 0);
+                const now = Date.now();
+                const statusText = p.status !== "active" ? "Closed" : p.startAt && now < p.startAt ? "Scheduled" : p.endAt && now > p.endAt ? "Ended" : "Active";
                 return `<div class="be-card be-stack-sm">
                   <div class="be-row-between">
                     <div>
                       <b>${esc(p.heading)}</b>
                       <div class="be-row" style="gap:5px;margin-top:4px">
-                        <span class="be-chip ${p.status === "active" ? "be-chip--green" : "be-chip--red"}">${p.status === "active" ? "Active" : "Closed"}</span>
-                        <span class="be-chip be-chip--gold">${total} मत</span>
+                        <span class="be-chip ${statusText === "Active" ? "be-chip--green" : statusText === "Scheduled" ? "be-chip--sky" : "be-chip--red"}">${statusText}</span>
+                        <span class="be-chip be-chip--gold">${(p.options || []).length} उम्मीदवार · ${total} मत</span>
                         <span class="be-chip">${p.showResults ? "Results ON" : "Results OFF"}</span>
                       </div>
-                      <small class="be-muted">समाप्ति: ${new Date(p.endAt).toLocaleString("en-IN")}</small>
+                      <small class="be-muted">प्रारंभ: ${new Date(p.startAt || p.createdAt).toLocaleString("en-IN")} · समाप्ति: ${new Date(p.endAt).toLocaleString("en-IN")}</small>
                     </div>
                     <div class="be-row">
+                      <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="adm-edit-poll" data-id="${p.id}">Edit</button>
                       <button type="button" class="be-btn be-btn--sm" data-act="adm-poll-toggle" data-id="${p.id}">${p.status === "active" ? "Close" : "Reopen"}</button>
                       <button type="button" class="be-btn be-btn--sm" data-act="adm-poll-results" data-id="${p.id}">${p.showResults ? "Hide Results" : "Show Results"}</button>
                       <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-poll-del" data-id="${p.id}">Delete</button>
                     </div>
                   </div>
-                  <div class="be-stack-sm">
-                    ${(p.options || []).map((o) => `<div class="be-row-between" style="font-size:13px"><span>${esc(o.name)}</span><b>${o.votes || 0} मत (${total ? Math.round(((o.votes || 0) / total) * 100) : 0}%)</b></div>`).join("")}
+                  <div class="be-stack-sm ${(p.options || []).length > 6 ? "be-poll-opts--scroll" : ""}">
+                    ${(p.options || []).map((o, i) => `<div class="be-row-between" style="font-size:12.5px;gap:8px"><div class="be-row" style="gap:6px">${safeUrl(o.photo) ? `<img src="${esc(safeUrl(o.photo))}" alt="" style="width:24px;height:24px;border-radius:50%;object-fit:cover" />` : ""}<span><b>#${i + 1}</b> ${esc(o.name)}</span></div><b>${o.votes || 0} मत (${total ? Math.round(((o.votes || 0) / total) * 100) : 0}%)</b></div>`).join("")}
                   </div>
                 </div>`;
               })

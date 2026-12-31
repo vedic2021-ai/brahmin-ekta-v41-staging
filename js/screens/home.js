@@ -144,15 +144,17 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
     feedSection: (sec) => `
       <section class="be-stack-sm" data-home-sec="feedSection">
         <div class="be-section-head">
-          <h2>${icon("sparkles", 20)} ${esc(sec.title || "प्रकाशित लिस्टिंग्स")}</h2>
-          <div class="be-row">
-            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई लिस्टिंग</button>
+          <h2>${icon("sparkles", 18)} ${esc(sec.title || "प्रकाशित लिस्टिंग्स")}</h2>
+          <div class="be-row" style="gap:6px">
+            <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="listings">सभी लिस्टिंग ›</button>
+            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 13)} नई लिस्टिंग</button>
           </div>
         </div>
         ${
           db.settings.globalFeedEnabled
             ? (publishedListings.length || publishedPosts.length)
-              ? `${publishedListings.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")}${publishedPosts.map((p) => postCardHtml(p, false, playingVideoId)).join("")}`
+              ? `${publishedListings.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")}${publishedPosts.map((p) => postCardHtml(p, false, playingVideoId)).join("")}
+                 <button type="button" class="be-btn be-btn--full" style="background:#FFF8EB;border:1px solid rgba(212,175,55,.6);color:#4A0B13" data-act="nav" data-screen="listings">📋 VIEW ALL LISTINGS / सभी लिस्टिंग देखें ›</button>`
               : `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग नहीं है। आप 'नई लिस्टिंग' से Text या Video सबमिट कर सकते हैं।</p></div>`
             : `<div class="be-card"><p class="be-hint">प्रशासक द्वारा फ़ीड अस्थायी रूप से बंद है।</p></div>`
         }

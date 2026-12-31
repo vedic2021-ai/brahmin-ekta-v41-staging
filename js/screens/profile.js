@@ -173,11 +173,18 @@ export function renderEditProfile(params = {}) {
       <div class="be-card">
         <h2 class="be-card__title">${icon("edit", 20)} प्रोफ़ाइल संपादित करें</h2>
         <form class="be-stack-sm" data-form="edit-profile">
-          <div class="be-row" style="gap:14px">
-            ${avatarHtml(u, true)}
+          <div class="be-row" style="gap:12px;align-items:flex-start">
+            <div id="ep-photo-preview" class="be-ep-preview">${avatarHtml(u, true)}</div>
             <div class="be-field" style="flex:1;min-width:0">
-              <label for="ep-photo">प्रोफ़ाइल फ़ोटो बदलें (स्वतः Compress होगी)</label>
-              <input id="ep-photo" name="photoFile" type="file" accept="image/*" />
+              <label for="ep-photo">प्रोफ़ाइल फ़ोटो अपलोड / बदलें</label>
+              <input id="ep-photo" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp" />
+              <small class="be-hint">केवल JPG, PNG या WebP (अधिकतम 5 MB) · स्वतः Compress होगी</small>
+              <small id="ep-photo-status" class="be-hint" style="display:none;color:#147A46;font-weight:600"></small>
+              ${
+                u?.photo
+                  ? `<label class="be-row" style="font-size:12px;margin-top:4px;gap:6px"><input type="checkbox" name="removePhoto" style="width:15px;height:15px" /> वर्तमान फ़ोटो हटाएँ</label>`
+                  : ""
+              }
             </div>
           </div>
           <div class="be-grid-2">

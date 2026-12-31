@@ -11,11 +11,15 @@ import { formatLocation } from "../data/india-locations.js";
 function loadImage(src) {
   return new Promise((resolve) => {
     if (!src) return resolve(null);
+    const s = String(src).trim();
+    if (!s) return resolve(null);
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    if (!s.startsWith("data:") && !s.startsWith("blob:")) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = src;
+    img.src = s;
   });
 }
 

@@ -35,9 +35,9 @@ const PRIMARY_ADMIN_MODS = [
   ["design", "🎨", "Header, Branding & Design", "लोगो, नाम, बैनर, टिकर व सेक्शन", "#6B141E"],
   ["mainoffice", "🏢", "Main Office Listing", "शीर्ष मुख्य कार्यालय संदेश", "#9A3412"],
   ["listing", "📋", "Listing Management", "Text, Video, Photo व स्वीकृति", "#C24E06"],
-  ["officers", "🏅", "पदाधिकारी Management", "नियुक्ति, फ़ोटो व क्रम ▲/▼", "#A16207"],
   ["users", "👥", "Members Management", "सदस्य सूची, खोज, जोड़ें व पद", "#147A46"],
-  ["polls", "🗳️", "Election / Poll Management", "उम्मीदवार, मतदान व परिणाम", "#5B21B6"],
+  ["officers", "🏅", "पदाधिकारी Management", "नियुक्ति, फ़ोटो व क्रम ▲/▼", "#A16207"],
+  ["polls", "🗳️", "Election / Poll Management", "असीमित उम्मीदवार, समय व परिणाम", "#5B21B6"],
   ["gallery", "🖼️", "Gallery / Media", "फ़ोटो अपलोड, एल्बम व प्रबंधन", "#0F766E"],
   ["contact", "📍", "Address & Contact Settings", "पता व फ़ोन (केवल Profile पर)", "#0B69A3"],
 ];
@@ -369,16 +369,27 @@ function modUsers(db, params = {}) {
           <thead><tr><th>नाम / संपर्क</th><th>सदस्यता</th><th>लोकेशन</th><th>रोल / स्थिति</th><th>नियंत्रण</th></tr></thead>
           <tbody>
             ${list
-              .map(
-                (u) => `<tr>
-                <td><b>${esc(u.name)}</b><br/><small class="be-muted">+91 ${esc(u.mobile)}${u.gotra ? ` · ${esc(u.gotra)}` : ""}</small></td>
+              .map((u) => {
+                const offApp = (db.leaderApps || []).find((a) => a.status === "approved" && a.userId === u.id);
+                const photo = safeUrl(offApp?.photo || u.photo || "");
+                return `<tr>
+                <td>
+                  <div class="be-row" style="gap:8px;flex-wrap:nowrap">
+                    ${photo ? `<img src="${esc(photo)}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:1.5px solid #D4AF37;flex-shrink:0" />` : ""}
+                    <div style="min-width:0">
+                      <b>${esc(u.name)}</b><br/>
+                      <small class="be-muted">+91 ${esc(u.mobile)}${u.gotra ? ` · ${esc(u.gotra)}` : ""}</small>
+                      ${offApp ? `<br/><span class="be-chip be-chip--gold" style="font-size:9.5px;margin-top:2px">★ ${esc(offApp.designation.split("(")[0].trim())}</span>` : ""}
+                    </div>
+                  </div>
+                </td>
                 <td>${u.isMember ? `<span class="be-chip be-chip--green">${esc(u.memberNo)}</span>` : `<span class="be-chip">${esc(u.memberStatus)}</span>`}</td>
                 <td>${esc(formatLocation(u.location))}</td>
                 <td><b>${esc(u.role)}</b>${u.adminRole ? ` <span class="be-chip be-chip--gold">${esc(u.adminRole)}</span>` : ""} · <span class="be-chip ${u.status === "active" ? "be-chip--green" : "be-chip--red"}">${esc(u.status)}</span></td>
                 <td class="be-row" style="gap:5px">
                   <button type="button" class="be-btn be-btn--sm" data-act="adm-view-user" data-id="${u.id}">View</button>
                   <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="adm-edit-user" data-id="${u.id}">Edit</button>
-                  <button type="button" class="be-btn be-btn--sm be-btn--primary" data-act="adm-quick-appoint" data-id="${u.id}">🏅 पद दें</button>
+                  <button type="button" class="be-btn be-btn--sm be-btn--primary" data-act="adm-quick-appoint" data-id="${u.id}">🏅 ${offApp ? "पद बदलें" : "पद दें"}</button>
                   ${!u.isMember ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-mem" data-id="${u.id}" data-status="approve">Approve</button>` : ""}
                   ${
                     u.adminRole !== "super"
@@ -388,8 +399,8 @@ function modUsers(db, params = {}) {
                       : ""
                   }
                 </td>
-              </tr>`
-              )
+              </tr>`;
+              })
               .join("")}
           </tbody>
         </table>

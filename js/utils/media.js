@@ -32,12 +32,17 @@ export function facebookEmbedUrl(url) {
  * Compresses any selected image file on client side before storing/uploading.
  * Saves Firestore / Cloudinary Free credits drastically (typically 30-110 KB).
  */
-export async function compressImageFile(file, { maxDim = 900, quality = 0.72 } = {}) {
-  if (!file || !file.type.startsWith("image/")) {
-    throw new Error("कृपया केवल वैध इमेज फ़ाइल (JPG/PNG/WebP) चुनें।");
+export async function compressImageFile(file, { maxDim = 900, quality = 0.72, maxBytes = 12 * 1024 * 1024 } = {}) {
+  const allowedMimes = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+  const allowedExts = /\.(jpe?g|png|webp)$/i;
+  const mime = String(file?.type || "").toLowerCase();
+  const fname = String(file?.name || "");
+  if (!file || (!allowedMimes.has(mime) && !allowedExts.test(fname))) {
+    throw new Error("कृपया केवल वैध इमेज फ़ाइल (JPG, PNG या WebP) चुनें।");
   }
-  if (file.size > 12 * 1024 * 1024) {
-    throw new Error("इमेज फ़ाइल 12 MB से छोटी होनी चाहिए।");
+  if (file.size > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024));
+    throw new Error(`इमेज फ़ाइल ${mb} MB से छोटी होनी चाहिए।`);
   }
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -91,6 +96,7 @@ export async function uploadImageWithGuard(file, uploadCfg, onUsageUpdate) {
   const compressed = await compressImageFile(file, {
     maxDim: uploadCfg?.maxDim || 800,
     quality: uploadCfg?.quality || 0.72,
+    ...(uploadCfg?.maxBytes ? { maxBytes: uploadCfg.maxBytes } : {}),
   });
 
   if (!uploadCfg?.cloudinaryEnabled || !uploadCfg?.cloudName || !uploadCfg?.uploadPreset) {
