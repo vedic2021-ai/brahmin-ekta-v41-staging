@@ -2851,3 +2851,136 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
   .be-poll-opt__name { font-size: 14px; }
   .be-video-wrap.is-v-9x16 { max-width: 260px; }
 }
+
+/* ==== v4.1.2 FINAL CONSOLIDATED: MEMBER EDIT MODAL SCROLL FIX + POST YOUR LISTING CTA ==== */
+
+/* 1. Critical Fix: Mobile Scroll inside Member Edit Modal (flexbox min-height chain!) */
+.be-modal-backdrop {
+  overflow: hidden;
+  padding: 12px;
+}
+.be-modal {
+  max-height: 92vh;
+  max-height: calc(100svh - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.be-modal__head {
+  flex-shrink: 0;
+}
+.be-modal__form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.be-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.be-modal__foot {
+  flex-shrink: 0;
+  background: #FFFFFF;
+}
+
+/* 2. Home Page BIG Premium POST YOUR LISTING Button + Marquee Strip */
+.be-post-cta-box {
+  display: grid;
+  gap: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid #D4AF37;
+  box-shadow: 0 8px 22px rgba(107, 20, 30, 0.16);
+  background: #4A0B13;
+}
+.be-post-cta-btn {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  color: #FFFDF7;
+  background: linear-gradient(115deg, #6B141E 0%, #9A3412 58%, #E86A17 100%);
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.be-post-cta-btn:hover { filter: brightness(1.06); }
+.be-post-cta-btn:active { transform: scale(0.99); }
+.be-post-cta-btn__ic {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #FDE68A, #F59E0B);
+  color: #4A0B13;
+  font-size: 26px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+.be-post-cta-btn__txt {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.be-post-cta-btn__txt b {
+  font-size: 16.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #FDE68A;
+  line-height: 1.2;
+}
+.be-post-cta-btn__txt small {
+  font-size: 12px;
+  color: #FFF8EB;
+  opacity: 0.94;
+}
+.be-post-cta-btn__go {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  color: #FDE68A;
+  flex-shrink: 0;
+}
+.be-post-marquee {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid rgba(253, 230, 138, 0.45);
+  background: #3B070D;
+  color: #FDE68A;
+  padding: 7px 0;
+  overflow: hidden;
+  cursor: pointer;
+  display: block;
+}
+.be-post-marquee:hover .be-post-marquee__track { animation-play-state: paused; }
+.be-post-marquee__track {
+  display: inline-flex;
+  align-items: center;
+  gap: 26px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  animation: be-list-cta-scroll 20s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .be-post-marquee__track { animation: none; }
+}
+@media (max-width: 420px) {
+  .be-post-cta-btn { padding: 12px 12px; gap: 10px; }
+  .be-post-cta-btn__ic { width: 40px; height: 40px; font-size: 24px; }
+  .be-post-cta-btn__txt b { font-size: 15px; }
+  .be-post-cta-btn__txt small { font-size: 11px; }
+  .be-post-marquee__track { font-size: 11px; gap: 20px; }
+}

@@ -150,6 +150,7 @@ let ui = {
   createDraft: { title: "", description: "", videoUrl: "" },
   modal: null, // { type: 'install'|'banner'|'share'|'listing'|'gallery'|'adm-user-view'|'adm-user-edit', data? }
   modalHistoryActive: false,
+  skipNextPopState: false,
   navHistory: [],
   adminHistory: [],
   deferredPrompt: null,
@@ -180,7 +181,8 @@ function closeModal({ fromPopState = false } = {}) {
   if (ui.modalHistoryActive) {
     ui.modalHistoryActive = false;
     if (!fromPopState && window.history.state?.beModal) {
-      try { window.history.back(); } catch (_) {}
+      ui.skipNextPopState = true;
+      try { window.history.back(); } catch (_) { ui.skipNextPopState = false; }
     }
   }
 }
@@ -951,7 +953,7 @@ document.addEventListener("click", async (e) => {
       }
       case "adm-edit-listing":
         setAdminMod("listing", {
-          mode: getSession().params?.mode || "all",
+          mode: btn.dataset.mode || getSession().params?.mode || "all",
           sourceType: getSession().params?.sourceType || "org",
           editListingId: btn.dataset.id,
         });
@@ -1567,6 +1569,7 @@ document.addEventListener("submit", async (e) => {
         const location = readLocationFromForm(form, "auloc");
         adminUpdateUser(String(fd.get("userId")), {
           name: fd.get("name"),
+          mobile: fd.get("mobile"),
           gotra: fd.get("gotra"),
           bloodGroup: fd.get("bloodGroup"),
           bio: fd.get("bio"),
@@ -1730,8 +1733,9 @@ document.addEventListener("submit", async (e) => {
           patch.image = up.url;
           if (existingType !== "live") patch.listingType = "photo";
         }
+        const retMode = String(fd.get("returnMode") || getSession().params?.mode || (existingType === "live" ? "live" : "all"));
         updateListing(String(fd.get("id")), patch);
-        setAdminMod("listing", { mode: getSession().params?.mode || (existingType === "live" ? "live" : "all") });
+        setAdminMod("listing", { mode: retMode });
         toast("✅ लिस्टिंग अपडेट हुई!");
         break;
       }
@@ -2276,8 +2280,15 @@ async function boot() {
   }
 
   applyHashRoute({ isInitial: true, state: window.history.state });
-  window.addEventListener("popstate", (ev) => applyHashRoute({ state: ev.state, fromPop: true }));
+  window.addEventListener("popstate", (ev) => {
+    if (ui.skipNextPopState) {
+      ui.skipNextPopState = false;
+      return;
+    }
+    applyHashRoute({ state: ev.state, fromPop: true });
+  });
   window.addEventListener("hashchange", () => {
+    if (ui.skipNextPopState) return;
     if (!window.history.state?.beModal) applyHashRoute({ state: window.history.state, fromPop: false });
   });
 

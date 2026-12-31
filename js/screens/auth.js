@@ -173,18 +173,18 @@ export function renderRegister(params = {}) {
   const s = getDb().settings;
   const draftLoc = params.location || {};
   const logo = brandLogoUrl();
-  const regLogo = logo.startsWith("data:") ? logo : "./assets/emblem-register-white.png";
+  const regLogo = logo.startsWith("data:") ? logo : "./assets/logo-full-transparent.png";
   const cloud = isCloudMode();
   return `
     <div class="be-stack-sm" data-screen="register" style="max-width:640px;margin:0 auto">
       ${backBar("login", "लॉगिन पर वापस")}
       <section class="be-auth-card be-auth-card--premium" style="margin:0 14px">
         <div class="be-auth-hero be-auth-hero--reg">
-          <div class="be-reg-emblem-wrap">
-            <img src="${esc(regLogo)}" alt="ब्राह्मण एकता शंख लोगो" class="be-reg-emblem-white" />
+          <div class="be-reg-emblem-wrap" style="background:transparent;box-shadow:none;border:0;width:auto;height:auto">
+            <img src="${esc(regLogo)}" alt="ब्राह्मण एकता Official Logo" style="width:116px;height:116px;object-fit:contain;filter:drop-shadow(0 6px 14px rgba(0,0,0,0.38))" />
           </div>
           <h2>नया पंजीकरण (निःशुल्क)</h2>
-          <p>संगठन अनेक – मंच एक – संकल्प एक</p>
+          <p>संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!</p>
         </div>
         <div class="be-auth-body">
           <form class="be-stack-sm" data-form="${cloud ? "email-register" : "register"}">

@@ -151,7 +151,7 @@ export async function renderIdCardCanvas(canvas, user, { isOfficer = false, lead
   ctx.fillText("BRAHMIN EKTA · ALL INDIA ORGANIZATION", 160, 82);
   ctx.fillStyle = "#FFE7A8";
   ctx.font = '600 16px "Noto Sans Devanagari", sans-serif';
-  ctx.fillText("संगठन • संस्कृति • सेवा • सम्मान", 160, 110);
+  ctx.fillText("संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!", 160, 110);
 
   // Card Type Ribbon
   roundRect(ctx, W - 252, 34, 218, 44, 22);
@@ -284,7 +284,7 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   ctx.fillText("ALL INDIA BRAHMIN COMMUNITY DIGITAL PLATFORM", 232, 148);
   ctx.fillStyle = "#FFE7A8";
   ctx.font = '600 18px "Noto Sans Devanagari", sans-serif';
-  ctx.fillText("संगठन • संस्कृति • सेवा • सम्मान  |  अखिल भारतीय केंद्रीय कार्यालय", 232, 184);
+  ctx.fillText("संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!", 232, 184);
 
   const apptNo = leaderApp?.officerNo || `BE-APPT-${new Date().getFullYear()}-001`;
   const apptDate = leaderApp?.approvedAt

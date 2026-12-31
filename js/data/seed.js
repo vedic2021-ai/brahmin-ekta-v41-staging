@@ -219,7 +219,7 @@ export const SEED_HOME_SECTIONS = [
 export const SEED_MAIN_OFFICE = {
   id: "main_office",
   title: "ब्राह्मण एकता केंद्रीय कार्यालय — आधिकारिक संदेश",
-  body: "संगठन अनेक – मंच एक – संकल्प एक! सभी सदस्यों एवं पदाधिकारियों का अखिल भारतीय ब्राह्मण एकता डिजिटल प्लेटफॉर्म पर हार्दिक स्वागत है। यहाँ से केवल सत्यापित मुख्य कार्यालय एवं स्वीकृत लिस्टिंग्स ही प्रकाशित होती हैं।",
+  body: "संगठन अनेक, लक्ष्य एक! एकता ही हमारा बल! सभी सदस्यों एवं पदाधिकारियों का अखिल भारतीय ब्राह्मण एकता डिजिटल प्लेटफॉर्म पर हार्दिक स्वागत है। यहाँ से केवल सत्यापित मुख्य कार्यालय एवं स्वीकृत लिस्टिंग्स ही प्रकाशित होती हैं।",
   image: "./assets/banner-hero.jpg",
   aspectRatio: "16:9",
   videoUrl: "",
@@ -369,7 +369,7 @@ export const SEED_NOTIFICATIONS = [
 export const SEED_SETTINGS = {
   appName: "ब्राह्मण एकता",
   appNameEn: "BRAHMIN EKTA",
-  tagline: "संगठन • संस्कृति • सेवा • सम्मान",
+  tagline: "संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!",
   logoUrl: "./assets/emblem-round.png",
   footerNote: "© 2026 ब्राह्मण एकता (BRAHMIN EKTA) — अखिल भारतीय समाज डिजिटल प्लेटफॉर्म",
   membershipEnabled: true,

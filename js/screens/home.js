@@ -111,18 +111,24 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
       </div>`,
 
     listCtaStrip: () => `
-      <button type="button" class="be-list-cta-strip" data-home-sec="listCtaStrip" data-act="nav" data-screen="create" aria-label="LIST YOUR LISTING — अपनी लिस्टिंग जोड़ें">
-        <span class="be-list-cta-strip__badge">＋ नया</span>
-        <span class="be-list-cta-strip__viewport" aria-hidden="true">
-          <span class="be-list-cta-strip__track">
-            <span>🚩 <b>LIST YOUR LISTING</b> • Text या YouTube / Facebook Video जोड़ें</span>
-            <span>🚩 <b>LIST YOUR LISTING</b> • अपनी लिस्टिंग तुरंत सबमिट करें</span>
-            <span>🚩 <b>LIST YOUR LISTING</b> • Text या YouTube / Facebook Video जोड़ें</span>
-            <span>🚩 <b>LIST YOUR LISTING</b> • अपनी लिस्टिंग तुरंत सबमिट करें</span>
+      <section class="be-post-cta-box" data-home-sec="listCtaStrip">
+        <button type="button" class="be-post-cta-btn" data-act="nav" data-screen="create" aria-label="POST YOUR LISTING">
+          <span class="be-post-cta-btn__ic">＋</span>
+          <span class="be-post-cta-btn__txt">
+            <b>POST YOUR LISTING</b>
+            <small>अपना संदेश या YouTube / Facebook वीडियो जोड़ें</small>
           </span>
-        </span>
-        <span class="be-list-cta-strip__go">›</span>
-      </button>`,
+          <span class="be-post-cta-btn__go">›</span>
+        </button>
+        <button type="button" class="be-post-marquee" data-act="nav" data-screen="create" aria-label="LISTING • LIST • POST — नई लिस्टिंग बनाएँ">
+          <span class="be-post-marquee__track">
+            <span>LISTING • LIST • POST • LISTING • LIST • POST</span>
+            <span>LISTING • LIST • POST • LISTING • LIST • POST</span>
+            <span>LISTING • LIST • POST • LISTING • LIST • POST</span>
+            <span>LISTING • LIST • POST • LISTING • LIST • POST</span>
+          </span>
+        </button>
+      </section>`,
 
     quickGrid: () =>
       menuTiles.length
@@ -269,42 +275,34 @@ export function renderListings(params = {}, playingVideoId = "") {
   const db = getDb();
   const q = String(params.q || "").toLowerCase();
   const cat = String(params.category || "");
-  const srcFilter = String(params.kind || "all"); // all | org | user | video
+  const typeFilter = String(params.kind || "all"); // all | text | video
   const cats = (db.categories || []).filter((c) => c.active && (c.scope === "listing" || c.scope === "both"));
-  const mo = db.mainOffice;
-  const showMo =
-    mo &&
-    mo.active !== false &&
-    mo.published !== false &&
-    (mo.title || mo.body) &&
-    (srcFilter === "all" || srcFilter === "org") &&
-    !q &&
-    !cat;
 
-  const filtered = (db.listings || [])
-    .filter((l) => l.published && l.status === "approved" && l.active !== false)
+  // STRICT RULE: Bottom LISTING page shows ONLY Approved & Published USER Listings (NO Main Office / Admin / Org listings!).
+  const items = (db.listings || [])
+    .filter((l) => l.sourceType === "user" && l.published && l.status === "approved" && l.active !== false)
     .filter((l) => {
-      if (srcFilter === "org") return isOfficialOrOfficerListing(l, db);
-      if (srcFilter === "user") return !isOfficialOrOfficerListing(l, db);
-      if (srcFilter === "video") return Boolean(l.videoUrl);
+      if (typeFilter === "video") return Boolean(l.videoUrl || l.listingType === "video");
+      if (typeFilter === "text") return !(l.videoUrl || l.listingType === "video");
       return true;
     })
-    .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.authorDisplayName || ""}`.toLowerCase().includes(q)));
-
-  const items = sortTieredListings(filtered, db);
+    .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.authorDisplayName || ""}`.toLowerCase().includes(q)))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   return `
     <div class="be-stack" data-screen="listings">
       ${backBar("home", "होम पर वापस")}
-      <div class="be-row-between">
-        <h2>${icon("file", 19)} प्रकाशित लिस्टिंग्स (${items.length + (showMo ? 1 : 0)})</h2>
-        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} नई लिस्टिंग</button>
+      <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0">${icon("file", 19)} यूज़र लिस्टिंग्स (${items.length})</h2>
+          <small class="be-muted">यहाँ केवल सदस्यों की स्वीकृत (Approved) लिस्टिंग्स दिखाई जाती हैं।</small>
+        </div>
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 14)} POST YOUR LISTING</button>
       </div>
-      <div class="be-tabs" role="tablist" aria-label="लिस्टिंग फ़िल्टर">
-        <button type="button" class="be-tab ${srcFilter === "all" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="all">सभी</button>
-        <button type="button" class="be-tab ${srcFilter === "org" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="org">Admin / संगठन</button>
-        <button type="button" class="be-tab ${srcFilter === "user" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="user">User लिस्टिंग</button>
-        <button type="button" class="be-tab ${srcFilter === "video" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="video">वीडियो</button>
+      <div class="be-tabs" role="tablist" aria-label="यूज़र लिस्टिंग फ़िल्टर">
+        <button type="button" class="be-tab ${typeFilter === "all" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="all">सभी (${items.length})</button>
+        <button type="button" class="be-tab ${typeFilter === "text" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="text">📝 Text</button>
+        <button type="button" class="be-tab ${typeFilter === "video" ? "is-active" : ""}" data-act="nav" data-screen="listings" data-kind="video">▶️ Video</button>
       </div>
       <form class="be-card be-lst-search" data-form="filter-listings">
         <input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक, नाम या विवरण खोजें..." />
@@ -312,8 +310,15 @@ export function renderListings(params = {}, playingVideoId = "") {
         <button type="submit" class="be-btn be-btn--primary be-btn--sm">${icon("search", 14)} खोजें</button>
       </form>
       <div class="be-stack-sm">
-        ${showMo ? listingFeedCardHtml(mo, playingVideoId, { isMainOffice: true }) : ""}
-        ${items.length ? items.map((l) => listingFeedCardHtml(l, playingVideoId)).join("") : (!showMo ? `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग उपलब्ध नहीं है।</p></div>` : "")}
+        ${
+          items.length
+            ? items.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")
+            : `<div class="be-card be-stack-sm" style="text-align:center;padding:22px 16px">
+                 <b style="color:#4A0B13">अभी कोई स्वीकृत User लिस्टिंग उपलब्ध नहीं है।</b>
+                 <p class="be-hint" style="margin:0">आप अपनी Text या YouTube/Facebook Video लिस्टिंग सबमिट कर सकते हैं — Admin Approval के बाद यह यहाँ और Home Page दोनों पर दिखेगी।</p>
+                 <div><button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">➕ POST YOUR LISTING</button></div>
+               </div>`
+        }
       </div>
     </div>
   `;

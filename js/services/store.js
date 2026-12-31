@@ -472,6 +472,12 @@ export async function initStore() {
     db.uiRev = "ux-r3";
     didUiMigrate = true;
   }
+  if (db.uiRev !== "ux-r4") {
+    if (!db.settings) db.settings = structuredClone(SEED_SETTINGS);
+    db.settings.tagline = "संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!";
+    db.uiRev = "ux-r4";
+    didUiMigrate = true;
+  }
   if (!Array.isArray(db.menuItems)) db.menuItems = structuredClone(SEED_MENU_ITEMS);
   if (!db.mainOffice || typeof db.mainOffice !== "object") db.mainOffice = structuredClone(SEED_MAIN_OFFICE);
   if (!Array.isArray(db.polls)) db.polls = structuredClone(SEED_POLLS);
@@ -1618,6 +1624,15 @@ export function adminUpdateUser(userId, patch) {
   }
   const safe = {};
   if (patch.name && String(patch.name).trim()) { target.name = String(patch.name).trim(); safe.name = target.name; }
+  if (patch.mobile !== undefined && String(patch.mobile).trim()) {
+    const cm = cleanMobile(patch.mobile);
+    if (!isValidMobile(cm)) throw new Error("कृपया वैध 10 अंकों का मोबाइल नंबर दर्ज करें।");
+    if (db.users.some((x) => x.id !== target.id && x.mobile === cm)) {
+      throw new Error("यह मोबाइल नंबर पहले से किसी अन्य सदस्य के खाते में दर्ज है।");
+    }
+    target.mobile = cm;
+    safe.mobile = cm;
+  }
   if (patch.gotra !== undefined) { target.gotra = String(patch.gotra).trim(); safe.gotra = target.gotra; }
   if (patch.bloodGroup !== undefined) { target.bloodGroup = String(patch.bloodGroup).trim(); safe.bloodGroup = target.bloodGroup; }
   if (patch.bio !== undefined) { target.bio = String(patch.bio).trim(); safe.bio = target.bio; }

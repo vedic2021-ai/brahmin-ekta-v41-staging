@@ -243,7 +243,7 @@ export function footerHtml() {
           <img src="${esc(logo)}" alt="${esc(s.appName)}" width="36" height="36" />
           <div>
             <b>${esc(s.appName || "ब्राह्मण एकता")}</b>
-            <small>${esc(s.tagline || "संगठन अनेक – मंच एक – संकल्प एक!")}</small>
+            <small>${esc(s.tagline || "संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!")}</small>
           </div>
         </div>
         <p class="be-footer__copy">${esc(s.footerNote || `© ${new Date().getFullYear()} ${s.appName || "ब्राह्मण एकता"}`)}</p>
@@ -774,11 +774,12 @@ export function adminUserEditModalHtml(u, actor) {
           <h3>✏️ उपयोगकर्ता संपादित करें</h3>
           <button type="button" class="be-modal__close" data-act="close-modal">×</button>
         </div>
-        <form data-form="adm-save-user">
+        <form class="be-modal__form" data-form="adm-save-user">
           <div class="be-modal__body">
             <input type="hidden" name="userId" value="${esc(u.id)}" />
             <div class="be-grid-2">
               <div class="be-field"><label>पूरा नाम *</label><input name="name" value="${esc(u.name || "")}" required /></div>
+              <div class="be-field"><label>मोबाइल नंबर (10 अंक) *</label><input name="mobile" type="tel" inputmode="numeric" maxlength="10" value="${esc(u.mobile || "")}" required /></div>
               <div class="be-field"><label>गोत्र</label><input name="gotra" value="${esc(u.gotra || "")}" /></div>
               <div class="be-field"><label>रक्त समूह</label>
                 <select name="bloodGroup">

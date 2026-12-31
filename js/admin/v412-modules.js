@@ -298,12 +298,17 @@ export function modListingV2(db, params = {}) {
     <div class="be-stack">
       ${modHead(`ADMIN LISTING MANAGEMENT (${allItems.length})`, "home", "Home पर देखें ↗")}
 
+      <div class="be-row" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="adm-lst-mode" data-mode="text">➕ ADD NEW LISTING</button>
+        <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-lst-mode" data-mode="pending">⏳ PENDING USER LISTINGS (${pendingList.length})</button>
+      </div>
+
       <div class="be-tabs">
         <button type="button" class="be-tab ${mode === "text" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="text">📝 Text Listing</button>
         <button type="button" class="be-tab ${mode === "video" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="video">▶️ Video Link</button>
         <button type="button" class="be-tab ${mode === "live" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="live">🔴 LIVE LISTING (${liveItems.length})</button>
         <button type="button" class="be-tab ${mode === "org" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="org">🏢 Admin / संगठन (${adminCreatedList.length})</button>
-        <button type="button" class="be-tab ${mode === "pending" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="pending">⏳ Pending Approval (${pendingList.length})</button>
+        <button type="button" class="be-tab ${mode === "pending" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="pending">⏳ PENDING USER LISTINGS (${pendingList.length})</button>
         <button type="button" class="be-tab ${mode === "all" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="all">📋 सभी (${allItems.length})</button>
       </div>
 
@@ -471,19 +476,36 @@ export function modListingV2(db, params = {}) {
         mode === "pending"
           ? pendingList.length
             ? pendingList
-                .map(
-                  (l) => `<div class="be-card be-stack-sm" style="border-left:4px solid var(--be-saffron)">
-                    <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
-                      <div>${sourceBadgeHtml(l, { forAdmin: true })} <span class="be-chip">${esc(l.listingType === "video" ? "Video" : "Text")}</span> <b>${esc(l.title)}</b><br/><small class="be-hint">${esc(l.authorDisplayName || "")} · ${esc(l.location || "")}</small></div>
-                      <div class="be-row">
-                        <button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-approve-listing" data-id="${l.id}">✓ Approve & Publish</button>
-                        <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-status-listing" data-id="${l.id}" data-status="rejected">Reject</button>
-                        <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-listing" data-id="${l.id}">हटाएँ</button>
-                      </div>
-                    </div>
-                    ${l.description ? `<p class="be-hint">${esc(l.description)}</p>` : ""}
-                    ${l.videoUrl ? videoPreviewMarkup(l.videoUrl) : ""}
-                  </div>`
+                .map((l) =>
+                  editId === l.id
+                    ? `<form class="be-card be-stack-sm" data-form="adm-save-listing" style="border:2px solid var(--be-gold)">
+                        <input type="hidden" name="id" value="${esc(l.id)}" />
+                        <input type="hidden" name="existingListingType" value="${esc(l.listingType || "")}" />
+                        <input type="hidden" name="returnMode" value="pending" />
+                        <h3 class="be-card__title">✏️ लंबित User लिस्टिंग संपादित करें</h3>
+                        <div class="be-grid-2">
+                          <div class="be-field"><label>शीर्षक *</label><input name="title" value="${esc(l.title)}" required /></div>
+                          <div class="be-field"><label>Display Name</label><input name="authorDisplayName" value="${esc(l.authorDisplayName || "")}" /></div>
+                          <div class="be-field"><label>YouTube / Facebook Video Link</label><input name="videoUrl" type="text" inputmode="url" value="${esc(l.videoUrl || "")}" /></div>
+                          <div class="be-field"><label>स्थान</label><input name="location" value="${esc(l.location || "")}" /></div>
+                        </div>
+                        <div class="be-field"><label>विवरण</label><textarea name="description">${esc(l.description || "")}</textarea></div>
+                        <div class="be-row"><button type="submit" class="be-btn be-btn--green be-btn--sm">Save करें</button><button type="button" class="be-btn be-btn--sm" data-act="adm-lst-mode" data-mode="pending">रद्द</button></div>
+                      </form>`
+                    : `<div class="be-card be-stack-sm" style="border-left:4px solid var(--be-saffron)">
+                        <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
+                          <div>${sourceBadgeHtml(l, { forAdmin: true })} <span class="be-chip">${esc(l.listingType === "video" ? "Video" : "Text")}</span> <b>${esc(l.title)}</b><br/><small class="be-hint">${esc(l.authorDisplayName || "")} · ${esc(l.location || "")}</small></div>
+                          <div class="be-row" style="gap:5px">
+                            <button type="button" class="be-btn be-btn--sm" data-act="open-listing" data-id="${l.id}">👁️ View</button>
+                            <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-edit-listing" data-id="${l.id}" data-mode="pending">Edit</button>
+                            <button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-approve-listing" data-id="${l.id}">✓ Approve & Publish</button>
+                            <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-status-listing" data-id="${l.id}" data-status="rejected">Reject</button>
+                            <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-listing" data-id="${l.id}">Delete</button>
+                          </div>
+                        </div>
+                        ${l.description ? `<p class="be-hint">${esc(l.description)}</p>` : ""}
+                        ${l.videoUrl ? videoPreviewMarkup(l.videoUrl) : ""}
+                      </div>`
                 )
                 .join("")
             : `<div class="be-card"><p class="be-hint">✅ अभी कोई लंबित User Listing नहीं है।</p></div>`
