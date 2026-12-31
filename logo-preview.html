@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BRAHMIN EKTA — Official Logo & Tagline Preview (Approval Pending)</title>
+  <meta name="theme-color" content="#6B141E" />
+  <style>
+    :root {
+      --maroon: #6B141E;
+      --maroon-deep: #4A0B13;
+      --saffron: #E86A17;
+      --gold: #D4AF37;
+      --cream: #FFF8EB;
+      --border: rgba(107, 20, 30, 0.16);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;
+      background: #FAF3E6;
+      color: #2D181B;
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 16px 14px 44px;
+      display: grid;
+      gap: 16px;
+    }
+    .notice {
+      background: linear-gradient(135deg, #4A0B13, #6B141E 55%, #9A3412);
+      color: #FFF8EB;
+      border: 2px solid var(--gold);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(74, 11, 19, 0.22);
+    }
+    .notice .pill {
+      display: inline-block;
+      background: #FBBF24;
+      color: #4A0B13;
+      font-size: 11px;
+      font-weight: 900;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+    .notice h1 { margin: 2px 0 6px; font-size: 20px; color: #FDE68A; }
+    .notice p { margin: 0; font-size: 13.5px; opacity: 0.96; }
+    .tagline-box {
+      margin-top: 10px;
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(253,230,138,0.5);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 15px;
+      font-weight: 800;
+      color: #FFF;
+      display: inline-block;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 4px 16px rgba(74, 11, 19, 0.06);
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 16.5px;
+      color: var(--maroon-deep);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .asset {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #FFFDF9;
+    }
+    .asset__bg {
+      height: 190px;
+      display: grid;
+      place-items: center;
+      padding: 14px;
+    }
+    .asset__bg--checker {
+      background-image:
+        linear-gradient(45deg, #EAE2D3 25%, transparent 25%),
+        linear-gradient(-45deg, #EAE2D3 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #EAE2D3 75%),
+        linear-gradient(-45deg, transparent 75%, #EAE2D3 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+      background-color: #F7F2E8;
+    }
+    .asset__bg--maroon {
+      background: linear-gradient(135deg, #4A0B13, #6B141E);
+    }
+    .asset__bg img {
+      max-width: 100%;
+      max-height: 162px;
+      object-fit: contain;
+      display: block;
+    }
+    .asset__meta {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .asset__meta b { color: var(--maroon-deep); display: block; margin-bottom: 2px; }
+    .asset__meta small { color: #6B5356; display: block; }
+    .dl-link {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 4px 10px;
+      background: #FFF4EB;
+      color: #9A3412;
+      border: 1px solid rgba(232, 106, 23, 0.35);
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 800;
+      text-decoration: none;
+    }
+    /* Website & Admin Header Mockups */
+    .mock-hdr {
+      border-radius: 12px;
+      background: linear-gradient(90deg, #4A0B13, #6B141E 55%, #8B1E28);
+      color: #fff;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border: 1px solid rgba(212, 175, 55, 0.4);
+    }
+    .mock-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mock-brand img { width: 42px; height: 42px; flex-shrink: 0; border-radius: 50%; }
+    .mock-brand b { display: block; font-size: 15px; color: #FDE68A; line-height: 1.15; }
+    .mock-brand small { display: block; font-size: 10.5px; color: #FFF8EB; opacity: 0.92; }
+    .mock-install {
+      background: linear-gradient(135deg, #FBBF24, #F59E0B);
+      color: #4A0B13;
+      font-size: 11px;
+      font-weight: 900;
+      padding: 7px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    /* ID Card Mockup */
+    .id-mock {
+      max-width: 420px;
+      margin: 0 auto;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid var(--gold);
+      background: #FFFDF7;
+      box-shadow: 0 8px 20px rgba(74, 11, 19, 0.14);
+    }
+    .id-mock__top {
+      background: linear-gradient(90deg, #4A0B13, #6B141E 60%, #9A3412);
+      color: #fff;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .id-mock__top img { width: 48px; height: 48px; border-radius: 50%; }
+    .id-mock__top b { color: #FDE68A; font-size: 15px; display: block; }
+    .id-mock__top small { font-size: 10.5px; color: #FFF8EB; }
+    .id-mock__body {
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      position: relative;
+    }
+    .id-mock__watermark {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      width: 86px;
+      opacity: 0.18;
+      pointer-events: none;
+    }
+    .id-mock__avatar {
+      width: 68px;
+      height: 68px;
+      border-radius: 12px;
+      border: 2px solid var(--gold);
+      background: #4A0B13;
+      padding: 4px;
+      flex-shrink: 0;
+    }
+    .id-mock__avatar img { width: 100%; height: 100%; object-fit: contain; }
+    .id-mock__foot {
+      background: #FFF4EB;
+      border-top: 1px solid rgba(212, 175, 55, 0.5);
+      padding: 7px 14px;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--maroon-deep);
+      text-align: center;
+    }
+    /* Phone Launcher Icon Preview */
+    .launcher {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 14px 20px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #1E293B, #0F172A);
+      color: #fff;
+    }
+    .launcher img { width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 6px 18px rgba(0,0,0,0.4); }
+    .launcher span { font-size: 11.5px; font-weight: 700; }
+    .og-img { width: 100%; border-radius: 12px; border: 1px solid var(--border); display: block; }
+    .back-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 800;
+      text-decoration: none; background: #FBBF24; color: #4A0B13;
+    }
+    .btn--ghost { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.35); }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="notice">
+      <span class="pill">PREVIEW ONLY — स्वीकृति लंबित</span>
+      <h1>🚩 BRAHMIN EKTA — नया Official Logo एवं Tagline Preview</h1>
+      <p>आपके भेजे गए भगवान परशुराम जी एवं एकजुट हाथों से थामे गए <b>फरसे (Parshu)</b> के Reference Image के आधार पर यह Complete Brand Kit तैयार किया गया है। आपकी लिखित स्वीकृति मिलने तक <b>मौजूदा Staging Logo को Replace नहीं किया गया है।</b></p>
+      <div class="tagline-box">संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!</div>
+      <div class="back-row">
+        <a class="btn" href="./">← Staging User Panel देखें</a>
+        <a class="btn btn--ghost" href="./#admin">Admin Panel (#admin)</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>1. तुलना (Side-by-Side): वर्तमान Logo vs प्रस्तावित नया Official Logo</h2>
+      <div class="grid-2">
+        <div class="asset">
+          <div class="asset__bg asset__bg--maroon">
+            <img src="./assets/emblem-round.png" alt="Current Logo" />
+          </div>
+          <div class="asset__meta">
+            <b>वर्तमान Staging Logo (अभी सक्रिय)</b>
+            <small>आपकी Approval मिलने तक यह अपरिवर्तित रहेगा।</small>
+          </div>
+        </div>
+        <div class="asset">
+          <div class="asset__bg asset__bg--maroon">
+            <img src="./assets/preview-logo/full-logo-transparent.png" alt="Proposed Official Full Logo" />
+          </div>
+          <div class="asset__meta">
+            <b>प्रस्तावित नया Full Official Logo (Transparent PNG)</b>
+            <small>भगवान परशुराम जी का फरसा, अनेक एकजुट हाथ, BRAHMIN EKTA व दोनों सटीक हिंदी टैगलाइन।</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Complete Brand Kit — सभी 4 Versions (Transparent PNG & App Icons)</h2>
+      <div class="grid-4">
+        <div class="asset">
+          <div class="asset__bg asset__bg--checker">
+            <img src="./assets/preview-logo/full-logo-transparent.png" alt="Full Logo Transparent" />
+          </div>
+          <div class="asset__meta">
+            <b>Full Logo (Transparent)</b>
+            <small>1024×1024 RGBA PNG · ID Card / Banner / Social Media</small>
+            <a class="dl-link" href="./assets/preview-logo/full-logo-transparent.png" download>⬇ PNG डाउनलोड</a>
+          </div>
+        </div>
+        <div class="asset">
+          <div class="asset__bg asset__bg--checker">
+            <img src="./assets/preview-logo/compact-logo-transparent.png" alt="Compact Logo Transparent" />
+          </div>
+          <div class="asset__meta">
+            <b>Compact Logo (Parshu)</b>
+            <small>512×512 RGBA PNG · छोटे Header व Mobile के लिए</small>
+            <a class="dl-link" href="./assets/preview-logo/compact-logo-transparent.png" download>⬇ PNG डाउनलोड</a>
+          </div>
+        </div>
+        <div class="asset">
+          <div class="asset__bg asset__bg--maroon">
+            <img src="./assets/preview-logo/app-icon-512.png" alt="App Icon 512" style="border-radius:18px" />
+          </div>
+          <div class="asset__meta">
+            <b>App Icon (512×512 & 192×192)</b>
+            <small>Android / PWA Home Screen Maskable Icon</small>
+            <a class="dl-link" href="./assets/preview-logo/app-icon-512.png" download>⬇ 512</a>
+            <a class="dl-link" href="./assets/preview-logo/app-icon-192.png" download>⬇ 192</a>
+          </div>
+        </div>
+        <div class="asset">
+          <div class="asset__bg asset__bg--maroon">
+            <div class="launcher">
+              <img src="./assets/preview-logo/app-icon-192.png" alt="Mobile App Launcher Preview" />
+              <span>BRAHMIN EKTA</span>
+            </div>
+          </div>
+          <div class="asset__meta">
+            <b>Mobile App Home Preview</b>
+            <small>फ़ोन स्क्रीन पर App Icon ऐसा दिखाई देगा।</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Website Header, Admin Header एवं Digital ID Card Mockup</h2>
+      <div style="display:grid;gap:14px">
+        <div>
+          <small style="display:block;font-weight:800;color:#6B141E;margin-bottom:6px">User Website / Mobile App Header (Compact Parshu Logo + Official Tagline)</small>
+          <div class="mock-hdr">
+            <div class="mock-brand">
+              <img src="./assets/preview-logo/compact-logo-transparent.png" alt="Compact Emblem" />
+              <div>
+                <b>BRAHMIN EKTA</b>
+                <small>संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!</small>
+              </div>
+            </div>
+            <span class="mock-install">⬇ INSTALL</span>
+          </div>
+        </div>
+
+        <div>
+          <small style="display:block;font-weight:800;color:#6B141E;margin-bottom:6px">Admin Control Center Header</small>
+          <div class="mock-hdr" style="background:linear-gradient(90deg,#3B070D,#5C1119)">
+            <div class="mock-brand">
+              <img src="./assets/preview-logo/compact-logo-transparent.png" alt="Admin Emblem" />
+              <div>
+                <b>BRAHMIN EKTA Admin</b>
+                <small>संगठन अनेक, लक्ष्य एक! • नियंत्रण केंद्र</small>
+              </div>
+            </div>
+            <span class="mock-install" style="background:#FFF8EB">SUPER</span>
+          </div>
+        </div>
+
+        <div>
+          <small style="display:block;font-weight:800;color:#6B141E;margin-bottom:8px;text-align:center">Digital QR ID Card Branding Preview</small>
+          <div class="id-mock">
+            <div class="id-mock__top">
+              <img src="./assets/preview-logo/compact-logo-transparent.png" alt="ID Logo" />
+              <div>
+                <b>BRAHMIN EKTA (ब्राह्मण एकता)</b>
+                <small>संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!</small>
+              </div>
+            </div>
+            <div class="id-mock__body">
+              <div class="id-mock__avatar"><img src="./assets/preview-logo/full-logo-transparent.png" alt="Member Crest" /></div>
+              <div>
+                <b style="color:#4A0B13;font-size:15px">सदस्य पहचान पत्र (प्रारूप Preview)</b>
+                <div style="font-size:12px;color:#5C4749;margin-top:3px">पदाधिकारी / सदस्य कार्ड पर Transparent Full Logo और Compact Parshu चिह्न।</div>
+              </div>
+              <img class="id-mock__watermark" src="./assets/preview-logo/full-logo-transparent.png" alt="" />
+            </div>
+            <div class="id-mock__foot">एकता ही हमारा बल! • brahminekta.in</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Social Media Share Banner (1200×630 — WhatsApp / Facebook / Telegram)</h2>
+      <img class="og-img" src="./assets/preview-logo/social-og-preview-1200x630.jpg" alt="BRAHMIN EKTA Social Share Preview" />
+      <a class="dl-link" style="margin-top:10px" href="./assets/preview-logo/social-og-preview-1200x630.jpg" download>⬇ 1200×630 Social Banner डाउनलोड करें</a>
+    </section>
+  </main>
+</body>
+</html>
