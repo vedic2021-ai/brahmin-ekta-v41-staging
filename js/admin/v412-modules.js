@@ -252,7 +252,7 @@ export function modMainOffice(db) {
         <div class="be-field"><label>मुख्य शीर्षक (Heading) *</label><input name="title" value="${esc(mo.title || "")}" required /></div>
         <div class="be-field"><label>संदेश / विवरण (Text) *</label><textarea name="body" required style="min-height:95px">${esc(mo.body || "")}</textarea></div>
         <div class="be-grid-2">
-          <div class="be-field"><label>Photo Upload / Change (वैकल्पिक)</label><input name="imageFile" type="file" accept="image/*" /></div>
+          <div class="be-field"><label>Photo Upload / Change (वैकल्पिक)</label><input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="mo-img-preview" /><div id="mo-img-preview" class="be-img-prev-slot"></div></div>
           <div class="be-field"><label>Photo Ratio</label>
             <select name="aspectRatio">
               <option value="16:9" ${mo.aspectRatio === "16:9" ? "selected" : ""}>16:9 (Landscape)</option>
@@ -277,18 +277,27 @@ export function modListingV2(db, params = {}) {
   const sourceType = ["org", "admin", "behalf"].includes(params.sourceType) ? params.sourceType : "org";
   const editId = params.editListingId || "";
   const memberQuery = String(params.mq || "").trim().toLowerCase();
-  const pendingList = (db.listings || []).filter((l) => l.status === "pending");
-  const allItems = [...(db.listings || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  // STRICT ISOLATION: ADMIN LISTING holds ONLY Admin / Org / Behalf / LIVE listings (ZERO user submissions!).
+  const adminOnlyRaw = (db.listings || []).filter((l) => l.sourceType !== "user");
+  const userPendingCount = (db.listings || []).filter((l) => l.sourceType === "user" && l.status === "pending").length;
+  const allItems = [...adminOnlyRaw].sort((a, b) => {
+    const oa = typeof a.order === "number" ? a.order : 9999;
+    const ob = typeof b.order === "number" ? b.order : 9999;
+    if (oa !== ob) return oa - ob;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
   const liveItems = allItems.filter((l) => l.listingType === "live");
-  const adminCreatedList = allItems.filter((l) => l.sourceType !== "user");
+  const photoItems = allItems.filter((l) => l.listingType === "photo" || (l.image && l.listingType !== "live"));
+  const adminCreatedList = allItems.filter((l) => l.sourceType === "org" || l.sourceType === "admin" || l.sourceType === "behalf");
   const displayedList =
-    mode === "pending"
-      ? []
-      : mode === "live"
+    mode === "live"
       ? liveItems
       : mode === "org"
       ? adminCreatedList
+      : mode === "photo"
+      ? photoItems
       : allItems;
+  const pendingList = []; // Kept empty — User Approvals live strictly in USER LISTING APPROVAL module!
 
   const memberMatches = db.users
     .filter((u) => !memberQuery || `${u.name} ${u.mobile} ${u.memberNo || ""}`.toLowerCase().includes(memberQuery))
@@ -296,20 +305,26 @@ export function modListingV2(db, params = {}) {
 
   return `
     <div class="be-stack">
-      ${modHead(`ADMIN LISTING MANAGEMENT (${allItems.length})`, "home", "Home पर देखें ↗")}
+      ${modHead(`1. ADMIN LISTING (${allItems.length})`, "home", "Home पर देखें ↗")}
+
+      <div class="be-alert be-alert--info" style="margin:0">
+        <span>🛡️ <b>पूरी तरह अलग सेक्शन:</b> यहाँ केवल <b>Admin / Organization / Main Office / LIVE Listings</b> हैं। यूज़र द्वारा सबमिट की गई Listings देखने के लिए अलग <b>USER LISTING APPROVAL</b> बटन खोलें।</span>
+      </div>
 
       <div class="be-row" style="gap:8px;flex-wrap:wrap">
-        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="adm-lst-mode" data-mode="text">➕ ADD NEW LISTING</button>
-        <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-lst-mode" data-mode="pending">⏳ PENDING USER LISTINGS (${pendingList.length})</button>
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="adm-lst-mode" data-mode="text">➕ ADD ADMIN LISTING</button>
+        <button type="button" class="be-btn be-btn--maroon be-btn--sm" data-act="admin-mod" data-mod="mainoffice">🏢 Main Office Listing</button>
+        <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="admin-mod" data-mod="userlistingapproval">⏳ USER LISTING APPROVAL (${userPendingCount}) ›</button>
+        <button type="button" class="be-btn be-btn--sm" data-act="adm-refresh-data">🔄 Refresh</button>
       </div>
 
       <div class="be-tabs">
         <button type="button" class="be-tab ${mode === "text" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="text">📝 Text Listing</button>
         <button type="button" class="be-tab ${mode === "video" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="video">▶️ Video Link</button>
+        <button type="button" class="be-tab ${mode === "photo" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="photo">📸 Photo Listing (${photoItems.length})</button>
         <button type="button" class="be-tab ${mode === "live" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="live">🔴 LIVE LISTING (${liveItems.length})</button>
-        <button type="button" class="be-tab ${mode === "org" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="org">🏢 Admin / संगठन (${adminCreatedList.length})</button>
-        <button type="button" class="be-tab ${mode === "pending" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="pending">⏳ PENDING USER LISTINGS (${pendingList.length})</button>
-        <button type="button" class="be-tab ${mode === "all" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="all">📋 सभी (${allItems.length})</button>
+        <button type="button" class="be-tab ${mode === "org" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="org">🏢 Organization (${adminCreatedList.length})</button>
+        <button type="button" class="be-tab ${mode === "all" ? "is-active" : ""}" data-act="adm-lst-mode" data-mode="all">📋 सभी Admin (${allItems.length})</button>
       </div>
 
       ${
@@ -353,7 +368,8 @@ export function modListingV2(db, params = {}) {
               <div class="be-grid-2">
                 <div class="be-field">
                   <label>Thumbnail फ़ोटो अपलोड (वैकल्पिक, JPG/PNG/WebP)</label>
-                  <input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" />
+                  <input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="adm-live-thumb-preview" />
+                  <div id="adm-live-thumb-preview" class="be-img-prev-slot"></div>
                   <small class="be-hint">खाली रखने पर YouTube का ऑटो थंबनेल उपयोग होगा।</small>
                 </div>
                 <div class="be-field">
@@ -394,7 +410,7 @@ export function modListingV2(db, params = {}) {
                            <label>Display Name / प्रस्तुतकर्ता नाम *</label>
                            <input name="authorDisplayName" required placeholder="उदा. ब्राह्मण एकता राष्ट्रीय कार्यालय या संपादकीय मंडल" value="${esc(params.displayName || "")}" />
                          </div>
-                         <small class="be-hint">ℹ️ User Panel पर यही Display Name दिखेगा। Public Panel पर कोई <b>DEMO</b> या <b>SAMPLE</b> लेबल नहीं दिखेगा, बल्कि स्पष्ट <b>"संगठन की ओर से"</b> बैज दिखेगा ताकि यह वास्तविक सदस्य की स्वयं की पोस्ट न मानी जाए।</small>
+                         <small class="be-hint">ℹ️ User Panel पर यही Display Name दिखेगा। Public Panel पर स्पष्ट <b>"संगठन की ओर से"</b> बैज दिखेगा।</small>
                        </div>`
                     : ""
                 }
@@ -440,20 +456,20 @@ export function modListingV2(db, params = {}) {
                      <div id="adm-video-preview"></div>`
                   : ""
               }
-              ${
-                mode === "photo"
-                  ? `<div class="be-grid-2">
-                       <div class="be-field"><label>Photo Upload करें *</label><input name="imageFile" type="file" accept="image/*" /></div>
-                       <div class="be-field"><label>Image Ratio चुनें</label>
-                         <select name="aspectRatio">
-                           <option value="16:9">16:9 (Landscape)</option>
-                           <option value="1:1">1:1 (Square)</option>
-                           <option value="9:16">9:16 (Vertical / Story)</option>
-                         </select>
-                       </div>
-                     </div>`
-                  : ""
-              }
+              <div class="be-grid-2">
+                <div class="be-field">
+                  <label>${mode === "photo" ? "Photo Upload करें *" : "Photo / Thumbnail Upload करें (वैकल्पिक)"}</label>
+                  <input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="adm-lst-img-preview" />
+                  <div id="adm-lst-img-preview" class="be-img-prev-slot"></div>
+                </div>
+                <div class="be-field"><label>Image Ratio चुनें</label>
+                  <select name="aspectRatio">
+                    <option value="16:9">16:9 (Landscape)</option>
+                    <option value="1:1">1:1 (Square)</option>
+                    <option value="9:16">9:16 (Vertical / Story)</option>
+                  </select>
+                </div>
+              </div>
               <div class="be-field"><label>विवरण (Description) ${mode === "text" ? "*" : ""}</label><textarea name="description" ${mode === "text" ? "required" : ""} style="min-height:80px"></textarea></div>
               <div class="be-grid-2">
                 <div class="be-field"><label>स्थान (वैकल्पिक)</label><input name="location" placeholder="शहर / राज्य" /></div>
@@ -467,7 +483,7 @@ export function modListingV2(db, params = {}) {
       ${
         mode === "org"
           ? `<div class="be-alert be-alert--info">
-               <span>🏢 यहाँ केवल <b>Admin / संगठन की ओर से बनाई गई सभी Listings</b> का सुरक्षित रिकॉर्ड है। भविष्य में वास्तविक Users की Listings आने पर आप किसी भी पुरानी Listing को आसानी से <b>Edit, Unpublish या Delete</b> कर सकते हैं।</span>
+               <span>🏢 यहाँ केवल <b>Admin / संगठन की ओर से बनाई गई सभी Listings</b> का सुरक्षित रिकॉर्ड है।</span>
              </div>`
           : ""
       }
@@ -488,13 +504,18 @@ export function modListingV2(db, params = {}) {
                           <div class="be-field"><label>Display Name</label><input name="authorDisplayName" value="${esc(l.authorDisplayName || "")}" /></div>
                           <div class="be-field"><label>YouTube / Facebook Video Link</label><input name="videoUrl" type="text" inputmode="url" value="${esc(l.videoUrl || "")}" /></div>
                           <div class="be-field"><label>स्थान</label><input name="location" value="${esc(l.location || "")}" /></div>
+                          <div class="be-field"><label>Photo Upload / Change (वैकल्पिक)</label><input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="adm-edit-pend-prev-${esc(l.id)}" /><div id="adm-edit-pend-prev-${esc(l.id)}" class="be-img-prev-slot"></div></div>
                         </div>
+                        ${safeUrl(l.image) ? `<div><img src="${esc(safeUrl(l.image))}" alt="" style="max-width:180px;border-radius:8px;border:1px solid var(--be-border)" /><label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px"><input type="checkbox" name="removeImage" value="1" /> वर्तमान फ़ोटो हटाएँ</label></div>` : ""}
                         <div class="be-field"><label>विवरण</label><textarea name="description">${esc(l.description || "")}</textarea></div>
                         <div class="be-row"><button type="submit" class="be-btn be-btn--green be-btn--sm">Save करें</button><button type="button" class="be-btn be-btn--sm" data-act="adm-lst-mode" data-mode="pending">रद्द</button></div>
                       </form>`
                     : `<div class="be-card be-stack-sm" style="border-left:4px solid var(--be-saffron)">
                         <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
-                          <div>${sourceBadgeHtml(l, { forAdmin: true })} <span class="be-chip">${esc(l.listingType === "video" ? "Video" : "Text")}</span> <b>${esc(l.title)}</b><br/><small class="be-hint">${esc(l.authorDisplayName || "")} · ${esc(l.location || "")}</small></div>
+                          <div class="be-row" style="gap:10px;flex:1;min-width:200px">
+                            ${safeUrl(l.image) ? `<img src="${esc(safeUrl(l.image))}" alt="" style="width:72px;height:50px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--be-border)" />` : ""}
+                            <div>${sourceBadgeHtml(l, { forAdmin: true })} <span class="be-chip">${esc(l.listingType === "video" ? "Video" : l.listingType === "photo" ? "Photo" : "Text")}</span> <b>${esc(l.title)}</b><br/><small class="be-hint">${esc(l.authorDisplayName || "")} · ${esc(l.location || "")}</small></div>
+                          </div>
                           <div class="be-row" style="gap:5px">
                             <button type="button" class="be-btn be-btn--sm" data-act="open-listing" data-id="${l.id}">👁️ View</button>
                             <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-edit-listing" data-id="${l.id}" data-mode="pending">Edit</button>
@@ -508,7 +529,7 @@ export function modListingV2(db, params = {}) {
                       </div>`
                 )
                 .join("")
-            : `<div class="be-card"><p class="be-hint">✅ अभी कोई लंबित User Listing नहीं है।</p></div>`
+            : `<div class="be-card"><p class="be-hint">✅ अभी कोई लंबित User Listing नहीं है। (दूसरे डिवाइस से सबमिट की गई लिस्टिंग देखने के लिए Live Firebase कनेक्शन आवश्यक है।)</p></div>`
           : ""
       }
 
@@ -518,12 +539,15 @@ export function modListingV2(db, params = {}) {
           : ""
       }
 
+      ${displayedList.length > 0 ? `<div class="be-row-between" style="padding:2px 4px"><small class="be-muted">क्रम बदलने के लिए <b>▲ / ▼</b> बटन दबाएँ — वही क्रम Home Page और Listing Page पर दिखेगा।</small><span class="be-chip">कुल: ${displayedList.length}</span></div>` : ""}
+
       ${displayedList
-        .map((l) =>
+        .map((l, idx) =>
           editId === l.id
             ? `<form class="be-card be-stack-sm" data-form="adm-save-listing" style="border:2px solid var(--be-gold)">
                 <input type="hidden" name="id" value="${esc(l.id)}" />
                 <input type="hidden" name="existingListingType" value="${esc(l.listingType || "")}" />
+                <input type="hidden" name="returnMode" value="${esc(mode)}" />
                 <h3 class="be-card__title">✏️ ${l.listingType === "live" ? "LIVE / RECORDED लिस्टिंग संपादित करें" : "लिस्टिंग संपादित करें"} ${sourceBadgeHtml(l, { forAdmin: true })}</h3>
                 <div class="be-grid-2">
                   <div class="be-field"><label>शीर्षक *</label><input name="title" value="${esc(l.title)}" required /></div>
@@ -546,20 +570,20 @@ export function modListingV2(db, params = {}) {
                       ${l.listingType !== "live" ? `<option value="1:1" ${l.aspectRatio === "1:1" ? "selected" : ""}>1:1</option>` : ""}
                     </select>
                   </div>
-                  <div class="be-field"><label>${l.listingType === "live" ? "नया Thumbnail Upload (वैकल्पिक)" : "नई Photo Upload (वैकल्पिक)"}</label><input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" /></div>
+                  <div class="be-field"><label>${l.listingType === "live" ? "नया Thumbnail Upload (वैकल्पिक)" : "नई Photo Upload / Change (वैकल्पिक)"}</label><input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="adm-edit-lst-prev-${esc(l.id)}" /><div id="adm-edit-lst-prev-${esc(l.id)}" class="be-img-prev-slot"></div></div>
                   <div class="be-field"><label>स्थान</label><input name="location" value="${esc(l.location || "")}" /></div>
                 </div>
-                ${l.image ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="removeImage" value="1" /> वर्तमान Thumbnail / फ़ोटो हटाएँ</label>` : ""}
+                ${safeUrl(l.image) ? `<div><img src="${esc(safeUrl(l.image))}" alt="Current" style="max-width:220px;max-height:140px;object-fit:cover;border-radius:10px;border:1px solid var(--be-border)" /><label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px"><input type="checkbox" name="removeImage" value="1" /> वर्तमान Thumbnail / फ़ोटो हटाएँ</label></div>` : ""}
                 <div class="be-field"><label>विवरण</label><textarea name="description">${esc(l.description || "")}</textarea></div>
                 <div class="be-row"><button type="submit" class="be-btn be-btn--green be-btn--sm">Save करें</button><button type="button" class="be-btn be-btn--sm" data-act="adm-lst-mode" data-mode="${esc(mode)}">रद्द</button></div>
               </form>`
-            : `<div class="be-card be-stack-sm" ${l.listingType === "live" && l.videoMode !== "recorded" ? 'style="border-left:4px solid #DC2626"' : ""}>
+            : `<div class="be-card be-stack-sm" data-adm-listing-id="${esc(l.id)}" ${l.listingType === "live" && l.videoMode !== "recorded" ? 'style="border-left:4px solid #DC2626"' : ""}>
                 <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
                   <div class="be-row" style="flex:1;min-width:200px">
-                    ${safeUrl(l.image) ? `<img src="${esc(safeUrl(l.image))}" alt="" style="width:68px;height:46px;object-fit:cover;border-radius:8px;flex-shrink:0" />` : ""}
+                    ${safeUrl(l.image) ? `<img src="${esc(safeUrl(l.image))}" alt="" style="width:72px;height:50px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--be-border)" />` : ""}
                     <div>
-                      <b>${esc(l.title)}</b>
-                      <div class="be-row" style="gap:4px;margin:4px 0">
+                      <span class="be-chip" style="font-size:10px">#${l.order ?? idx + 1}</span> <b>${esc(l.title)}</b>
+                      <div class="be-row" style="gap:4px;margin:4px 0;flex-wrap:wrap">
                         ${
                           l.listingType === "live"
                             ? l.videoMode === "recorded"
@@ -575,13 +599,15 @@ export function modListingV2(db, params = {}) {
                       <small class="be-muted">Display Name: <b>${esc(l.authorDisplayName || "—")}</b>${l.createdByAdminName && l.sourceType !== "user" ? ` · Admin रिकॉर्ड: ${esc(l.createdByAdminName)} (${esc(l.createdByAdminRole)})` : ""}${l.createdAt ? ` · ${new Date(l.createdAt).toLocaleDateString("en-IN")}` : ""}</small>
                     </div>
                   </div>
-                  <div class="be-row">
+                  <div class="be-row" style="gap:5px;flex-wrap:wrap">
+                    ${orderBtns("listings", l.id)}
                     ${
                       l.listingType === "live"
                         ? `<button type="button" class="be-btn ${l.videoMode === "recorded" ? "be-btn--primary" : "be-btn--gold"} be-btn--sm" data-act="adm-toggle-live-mode" data-id="${l.id}">${l.videoMode === "recorded" ? "🔴 LIVE करें" : "🎬 RECORDED करें"}</button>`
                         : ""
                     }
-                    <button type="button" class="be-btn be-btn--sm" data-act="adm-edit-listing" data-id="${l.id}">Edit</button>
+                    <button type="button" class="be-btn be-btn--sm" data-act="open-listing" data-id="${l.id}">👁️ View</button>
+                    <button type="button" class="be-btn be-btn--sm" data-act="adm-edit-listing" data-id="${l.id}" data-mode="${esc(mode)}">Edit</button>
                     ${l.status !== "approved" ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-approve-listing" data-id="${l.id}">Approve</button>` : ""}
                     <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-listing" data-id="${l.id}">${l.published ? "OFF करें" : "ON करें"}</button>
                     <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-listing" data-id="${l.id}">Delete</button>
@@ -829,12 +855,401 @@ export function modContact(db) {
   `;
 }
 
+export function modAppointmentLetters(db, params = {}) {
+  const letters = [...(db.appointmentLetters || [])].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+  const editId = params.editApptId || "";
+  const editing = editId ? letters.find((x) => x.id === editId) : null;
+  const users = [...(db.users || [])].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  const desigs = (db.designations || []).filter((d) => d.active !== false);
+  const defaultOrg = db.orgProfile?.name || db.settings?.appName || "ब्राह्मण एकता";
+  const today = new Date().toISOString().slice(0, 10);
+
+  return `
+    <div class="be-stack">
+      ${modHead(`APPOINTMENT LETTERS / नियुक्ति पत्र (${letters.length})`, "appointment", "User View देखें ↗")}
+
+      <form class="be-card be-stack-sm" data-form="adm-save-appt" style="${editing ? "border:2px solid var(--be-gold)" : ""}">
+        <input type="hidden" name="id" value="${esc(editing?.id || "")}" />
+        <h3 class="be-card__title">${editing ? `✏️ नियुक्ति पत्र संपादित करें (${esc(editing.letterNo)})` : "📜 नया नियुक्ति पत्र बनाएँ / जारी करें"}</h3>
+        <div class="be-grid-2">
+          <div class="be-field">
+            <label>पदाधिकारी / सदस्य चुनें *</label>
+            <select name="userId" required ${editing ? "disabled" : ""}>
+              <option value="">— सदस्य चुनें —</option>
+              ${users.map((u) => `<option value="${esc(u.id)}" ${(editing?.userId || params.preselectUserId) === u.id ? "selected" : ""}>${esc(u.name)} (+91 ${esc(u.mobile)})${u.memberNo ? ` · ${esc(u.memberNo)}` : ""}</option>`).join("")}
+            </select>
+            ${editing ? `<input type="hidden" name="userId" value="${esc(editing.userId)}" />` : ""}
+          </div>
+          <div class="be-field">
+            <label>मनोनीत पद (Designation) *</label>
+            <input name="designation" list="be-appt-desigs" value="${esc(editing?.designation || "")}" required placeholder="उदा. जिला अध्यक्ष (District President)" />
+            <datalist id="be-appt-desigs">
+              ${desigs.map((d) => `<option value="${esc(d.name || d.title || d)}"></option>`).join("")}
+            </datalist>
+          </div>
+          <div class="be-field">
+            <label>संगठन का नाम *</label>
+            <input name="orgName" value="${esc(editing?.orgName || defaultOrg)}" required />
+          </div>
+          <div class="be-field">
+            <label>संगठनात्मक स्तर (Level)</label>
+            <select name="level">
+              ${ORG_LEVELS.map((l) => `<option value="${esc(l.id)}" ${(editing?.level || "District") === l.id ? "selected" : ""}>${esc(l.hi)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="be-field">
+            <label>जारी करने की तारीख *</label>
+            <input name="issueDate" type="date" value="${esc(editing?.issueDate || today)}" required />
+          </div>
+          <div class="be-field">
+            <label>आवंटित कार्यक्षेत्र</label>
+            <input name="area" value="${esc(editing?.area || "")}" placeholder="खाली रखने पर सदस्य का पता उपयोग होगा" />
+          </div>
+          <div class="be-field">
+            <label>अधिकृत हस्ताक्षरकर्ता (नाम / Signature)</label>
+            <input name="authorizedBy" value="${esc(editing?.authorizedBy || "Brahmin Ekta")}" placeholder="उदा. राष्ट्रीय अध्यक्ष का नाम" />
+          </div>
+          <div class="be-field">
+            <label>हस्ताक्षरकर्ता का पद</label>
+            <input name="authorizedTitle" value="${esc(editing?.authorizedTitle || "राष्ट्रीय अध्यक्ष / महामंत्री")}" />
+          </div>
+          <div class="be-field">
+            <label>स्थिति (Status)</label>
+            <select name="status">
+              <option value="issued" ${(editing?.status || "issued") === "issued" ? "selected" : ""}>✅ Issued (जारी — Profile में दिखेगा)</option>
+              <option value="draft" ${editing?.status === "draft" ? "selected" : ""}>📝 Draft (अभी ड्राफ्ट)</option>
+              ${editing ? `<option value="revoked" ${editing.status === "revoked" ? "selected" : ""}>⛔ Revoked (निरस्त)</option>` : ""}
+            </select>
+          </div>
+        </div>
+        <div class="be-field">
+          <label>विशेष संदेश / नोट (वैकल्पिक)</label>
+          <textarea name="note" style="min-height:66px" placeholder="खाली रखने पर मानक आधिकारिक नियुक्ति पाठ दिखाई देगा।">${esc(editing?.note || "")}</textarea>
+        </div>
+        <div class="be-row">
+          <button type="submit" class="be-btn be-btn--primary be-btn--sm">${editing ? "💾 अपडेट सेव करें" : "📜 नियुक्ति पत्र सेव / जारी करें"}</button>
+          ${editing ? `<button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="appointments">रद्द</button>` : ""}
+        </div>
+      </form>
+
+      ${
+        letters.length
+          ? letters
+              .map(
+                (l) => `<div class="be-card be-stack-sm" style="border-left:4px solid ${l.status === "issued" ? "#147A46" : l.status === "revoked" ? "#DC2626" : "#D4AF37"}">
+                <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
+                  <div>
+                    <span class="be-chip ${l.status === "issued" ? "be-chip--green" : l.status === "revoked" ? "be-chip--red" : "be-chip--gold"}">${l.status === "issued" ? "ISSUED" : l.status === "revoked" ? "REVOKED" : "DRAFT"}</span>
+                    <b>${esc(l.userName)}</b> <small class="be-muted">(${esc(l.letterNo)})</small>
+                    <br/><small class="be-hint">${esc(l.designation)} · ${esc(l.orgName)} · दिनांक: ${esc(l.issueDate || "—")} · हस्ताक्षर: ${esc(l.authorizedBy || "—")}</small>
+                    ${l.revokeReason ? `<br/><small style="color:#991B1B">कारण: ${esc(l.revokeReason)}</small>` : ""}
+                  </div>
+                  <div class="be-row" style="gap:5px;flex-wrap:wrap">
+                    <button type="button" class="be-btn be-btn--sm" data-act="adm-preview-appt" data-id="${esc(l.id)}">👁️ देखें / PDF</button>
+                    <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-edit-appt" data-id="${esc(l.id)}">Edit</button>
+                    ${l.status !== "issued" ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-issue-appt" data-id="${esc(l.id)}">Issue करें</button>` : ""}
+                    ${l.status === "issued" ? `<button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-revoke-appt" data-id="${esc(l.id)}">Revoke</button>` : ""}
+                    <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-appt" data-id="${esc(l.id)}">Delete</button>
+                  </div>
+                </div>
+              </div>`
+              )
+              .join("")
+          : `<div class="be-card"><p class="be-hint">अभी कोई समर्पित नियुक्ति पत्र नहीं बनाया गया है। ऊपर फ़ॉर्म से Create व Issue करें।</p></div>`
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// 8. DEDICATED MODULE: USER LISTING APPROVAL (ONLY sourceType === "user"!)
+//    Search + Filter (Status / Type) + Pagination + View/Edit/Approve/Reject/Delete
+// ============================================================================
+export function modUserListingApproval(db, params = {}) {
+  const tab = ["pending", "approved", "rejected", "all"].includes(params.tab) ? params.tab : "pending";
+  const kind = ["all", "text", "video", "photo"].includes(params.kind) ? params.kind : "all";
+  const q = String(params.q || "").trim().toLowerCase();
+  const editId = params.editListingId || "";
+  const pageSize = 10;
+  const page = Math.max(1, parseInt(params.page || "1", 10) || 1);
+
+  // STRICT ISOLATION: ONLY User-submitted listings ever appear here!
+  const userOnly = (db.listings || [])
+    .filter((l) => l.sourceType === "user")
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const cntPending = userOnly.filter((l) => l.status === "pending").length;
+  const cntApproved = userOnly.filter((l) => l.status === "approved").length;
+  const cntRejected = userOnly.filter((l) => l.status === "rejected").length;
+
+  const filtered = userOnly.filter((l) => {
+    if (tab !== "all" && l.status !== tab) return false;
+    if (kind !== "all" && l.listingType !== kind) return false;
+    if (q) {
+      const hay = `${l.title || ""} ${l.description || ""} ${l.authorDisplayName || ""} ${l.location || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * pageSize;
+  const pageItems = filtered.slice(start, start + pageSize);
+
+  return `
+    <div class="be-stack" data-ula-mod="true">
+      ${modHead(`2. USER LISTING APPROVAL (${cntPending} लंबित)`, "listings", "User LISTING पेज देखें ↗")}
+
+      <div class="be-alert be-alert--info" style="margin:0">
+        <span>⏳ यहाँ <b>केवल Users द्वारा Submit की गई Listings</b> दिखाई जाती हैं। <b>Admin / Organization Listings</b> अलग <b>ADMIN LISTING</b> सेक्शन में रखी गई हैं। Pending और Rejected लिस्टिंग सार्वजनिक रूप से छिपी रहती हैं।</span>
+      </div>
+
+      <div class="be-row" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="be-btn be-btn--sm" data-act="adm-refresh-data">🔄 Refresh Data</button>
+        <button type="button" class="be-btn be-btn--maroon be-btn--sm" data-act="admin-mod" data-mod="listing">🛡️ ADMIN LISTING पर जाएँ</button>
+      </div>
+
+      <div class="be-tabs">
+        <button type="button" class="be-tab ${tab === "pending" ? "is-active" : ""}" data-act="adm-ula-filter" data-tab="pending" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}">⏳ Pending (${cntPending})</button>
+        <button type="button" class="be-tab ${tab === "approved" ? "is-active" : ""}" data-act="adm-ula-filter" data-tab="approved" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}">✅ Approved (${cntApproved})</button>
+        <button type="button" class="be-tab ${tab === "rejected" ? "is-active" : ""}" data-act="adm-ula-filter" data-tab="rejected" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}">⛔ Rejected (${cntRejected})</button>
+        <button type="button" class="be-tab ${tab === "all" ? "is-active" : ""}" data-act="adm-ula-filter" data-tab="all" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}">📋 सभी (${userOnly.length})</button>
+      </div>
+
+      <form class="be-card be-row" data-form="adm-ula-search" style="gap:8px;flex-wrap:wrap">
+        <input type="hidden" name="tab" value="${esc(tab)}" />
+        <input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक, सदस्य नाम, स्थान खोजें..." style="flex:1;min-width:180px;min-height:38px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
+        <select name="kind" style="min-height:38px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:10px">
+          <option value="all" ${kind === "all" ? "selected" : ""}>सभी प्रकार</option>
+          <option value="text" ${kind === "text" ? "selected" : ""}>📝 Text</option>
+          <option value="video" ${kind === "video" ? "selected" : ""}>▶️ Video</option>
+          <option value="photo" ${kind === "photo" ? "selected" : ""}>📸 Photo</option>
+        </select>
+        <button type="submit" class="be-btn be-btn--primary be-btn--sm">खोजें</button>
+        ${q || kind !== "all" ? `<button type="button" class="be-btn be-btn--sm" data-act="adm-ula-filter" data-tab="${esc(tab)}" data-kind="all" data-q="">रीसेट</button>` : ""}
+      </form>
+
+      ${
+        pageItems.length
+          ? pageItems
+              .map((l) =>
+                editId === l.id
+                  ? `<form class="be-card be-stack-sm" data-form="adm-save-listing" style="border:2px solid var(--be-gold)">
+                      <input type="hidden" name="id" value="${esc(l.id)}" />
+                      <input type="hidden" name="existingListingType" value="${esc(l.listingType || "")}" />
+                      <input type="hidden" name="returnMod" value="userlistingapproval" />
+                      <input type="hidden" name="returnTab" value="${esc(tab)}" />
+                      <h3 class="be-card__title">✏️ User लिस्टिंग संपादित करें</h3>
+                      <div class="be-grid-2">
+                        <div class="be-field"><label>शीर्षक *</label><input name="title" value="${esc(l.title)}" required /></div>
+                        <div class="be-field"><label>Display Name</label><input name="authorDisplayName" value="${esc(l.authorDisplayName || "")}" /></div>
+                        <div class="be-field"><label>YouTube / Facebook Video Link</label><input name="videoUrl" type="text" inputmode="url" value="${esc(l.videoUrl || "")}" /></div>
+                        <div class="be-field"><label>स्थान</label><input name="location" value="${esc(l.location || "")}" /></div>
+                        <div class="be-field"><label>Photo Upload / Change (वैकल्पिक)</label><input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="ula-edit-prev-${esc(l.id)}" /><div id="ula-edit-prev-${esc(l.id)}" class="be-img-prev-slot"></div></div>
+                      </div>
+                      ${safeUrl(l.image) ? `<div><img src="${esc(safeUrl(l.image))}" alt="" style="max-width:180px;border-radius:8px;border:1px solid var(--be-border)" /><label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px"><input type="checkbox" name="removeImage" value="1" /> वर्तमान फ़ोटो हटाएँ</label></div>` : ""}
+                      <div class="be-field"><label>विवरण</label><textarea name="description">${esc(l.description || "")}</textarea></div>
+                      <div class="be-row"><button type="submit" class="be-btn be-btn--green be-btn--sm">💾 Save करें</button><button type="button" class="be-btn be-btn--sm" data-act="adm-ula-filter" data-tab="${esc(tab)}" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}">रद्द</button></div>
+                    </form>`
+                  : `<div class="be-card be-stack-sm" data-ula-item="${esc(l.id)}" style="border-left:4px solid ${l.status === "approved" ? "#147A46" : l.status === "rejected" ? "#DC2626" : "#E86A17"}">
+                      <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
+                        <div class="be-row" style="gap:10px;flex:1;min-width:210px">
+                          ${safeUrl(l.image) ? `<img src="${esc(safeUrl(l.image))}" alt="" style="width:74px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--be-border)" />` : ""}
+                          <div>
+                            <div class="be-row" style="gap:4px;margin-bottom:3px;flex-wrap:wrap">
+                              ${sourceBadgeHtml(l, { forAdmin: true })}
+                              <span class="be-chip">${esc(l.listingType === "video" ? "Video" : l.listingType === "photo" ? "Photo" : "Text")}</span>
+                              <span class="be-chip ${l.status === "approved" ? "be-chip--green" : l.status === "rejected" ? "be-chip--red" : "be-chip--saffron"}">
+                                ${l.status === "approved" ? "APPROVED" : l.status === "rejected" ? "REJECTED" : "PENDING"}
+                              </span>
+                            </div>
+                            <b>${esc(l.title)}</b><br/>
+                            <small class="be-hint">${esc(l.authorDisplayName || "सदस्य")} · ${esc(l.location || "—")} · ${l.createdAt ? new Date(l.createdAt).toLocaleDateString("en-IN") : ""}</small>
+                          </div>
+                        </div>
+                        <div class="be-row" style="gap:5px;flex-wrap:wrap">
+                          <button type="button" class="be-btn be-btn--sm" data-act="open-listing" data-id="${esc(l.id)}">👁️ View</button>
+                          <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-ula-edit" data-id="${esc(l.id)}" data-tab="${esc(tab)}">Edit</button>
+                          ${l.status !== "approved" || !l.published ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="adm-ula-approve" data-id="${esc(l.id)}" data-tab="${esc(tab)}">✓ Approve & Publish</button>` : ""}
+                          ${l.status !== "rejected" ? `<button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-ula-reject" data-id="${esc(l.id)}" data-tab="${esc(tab)}">Reject</button>` : ""}
+                          <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-listing" data-id="${esc(l.id)}">Delete</button>
+                        </div>
+                      </div>
+                      ${l.description ? `<p class="be-hint" style="margin:0">${esc(l.description)}</p>` : ""}
+                      ${l.videoUrl ? videoPreviewMarkup(l.videoUrl) : ""}
+                    </div>`
+              )
+              .join("")
+          : `<div class="be-card"><p class="be-hint">✅ इस फ़िल्टर में अभी कोई User Listing नहीं है।</p></div>`
+      }
+
+      ${
+        totalPages > 1
+          ? `<div class="be-card be-row-between" style="gap:8px;flex-wrap:wrap">
+               <small class="be-muted">पेज <b>${safePage}</b> / ${totalPages} (कुल ${filtered.length} यूज़र लिस्टिंग्स)</small>
+               <div class="be-row" style="gap:6px">
+                 <button type="button" class="be-btn be-btn--sm" ${safePage <= 1 ? "disabled" : ""} data-act="adm-ula-filter" data-tab="${esc(tab)}" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}" data-page="${safePage - 1}">‹ पिछला</button>
+                 <button type="button" class="be-btn be-btn--sm" ${safePage >= totalPages ? "disabled" : ""} data-act="adm-ula-filter" data-tab="${esc(tab)}" data-kind="${esc(kind)}" data-q="${esc(params.q || "")}" data-page="${safePage + 1}">अगला ›</button>
+               </div>
+             </div>`
+          : ""
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// 9. DEDICATED MODULE: MEMBERSHIP MANAGEMENT (ALL Registered Members in 1 Place!)
+//    View/Edit Profile + Photo + Membership ID + Officer Role + Appointment Letter
+// ============================================================================
+export function modMembershipMgmt(db, params = {}) {
+  const q = String(params.q || "").trim().toLowerCase();
+  const mstatus = String(params.mstatus || "");
+  const mrole = String(params.mrole || "");
+  const fState = String(params.state || "");
+  const pageSize = 12;
+  const page = Math.max(1, parseInt(params.page || "1", 10) || 1);
+
+  const statesPresent = [...new Set((db.users || []).map((u) => u.location?.state).filter(Boolean))].sort();
+  const allUsers = [...(db.users || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const officerMap = new Map();
+  for (const a of db.leaderApps || []) {
+    if (a.status === "approved") officerMap.set(a.userId, a);
+  }
+  const letterMap = new Map();
+  for (const al of db.appointmentLetters || []) {
+    const prev = letterMap.get(al.userId);
+    if (!prev || (al.updatedAt || al.createdAt || 0) > (prev.updatedAt || prev.createdAt || 0)) {
+      letterMap.set(al.userId, al);
+    }
+  }
+
+  const filtered = allUsers.filter((u) => {
+    const off = officerMap.get(u.id);
+    if (mstatus && (u.memberStatus || "none") !== mstatus) return false;
+    if (mrole === "officer" && !off && u.role !== "officer") return false;
+    if (mrole && mrole !== "officer" && u.role !== mrole) return false;
+    if (fState && u.location?.state !== fState) return false;
+    if (q) {
+      const hay = `${u.name || ""} ${u.mobile || ""} ${u.memberNo || ""} ${u.officerNo || ""} ${u.location?.state || ""} ${u.location?.district || ""} ${off?.designation || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageUsers = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const cntApproved = allUsers.filter((u) => u.isMember && u.memberStatus === "approved").length;
+  const cntOfficers = officerMap.size;
+  const cntLetters = (db.appointmentLetters || []).filter((l) => l.status === "issued").length;
+
+  return `
+    <div class="be-stack" data-mm-mod="true">
+      ${modHead(`3. MEMBERSHIP MANAGEMENT (${allUsers.length} सदस्य)`, "members", "सदस्य सूची देखें ↗")}
+
+      <div class="be-kpi-strip" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr))">
+        <div class="be-kpi-card" style="--kpi-accent:#6B141E"><b>${allUsers.length}</b><span>कुल Registered</span></div>
+        <div class="be-kpi-card" style="--kpi-accent:#147A46"><b>${cntApproved}</b><span>Active ID Cards</span></div>
+        <div class="be-kpi-card" style="--kpi-accent:#B8860B"><b>${cntOfficers}</b><span>पदाधिकारी</span></div>
+        <div class="be-kpi-card" style="--kpi-accent:#7C2D12"><b>${cntLetters}</b><span>नियुक्ति पत्र जारी</span></div>
+      </div>
+
+      <div class="be-row" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="admin-mod" data-mod="users">➕ नया सदस्य जोड़ें</button>
+        <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="admin-mod" data-mod="appointments">📜 Appointment Letters (${cntLetters})</button>
+        <button type="button" class="be-btn be-btn--sm" data-act="adm-refresh-data">🔄 Refresh</button>
+      </div>
+
+      <form class="be-card be-grid-2" data-form="adm-mm-search" style="gap:8px">
+        <div class="be-field"><label>खोजें</label><input name="q" value="${esc(params.q || "")}" placeholder="नाम, मोबाइल, ID कार्ड, पद, जिला..." /></div>
+        <div class="be-field"><label>राज्य (State)</label>
+          <select name="state">
+            <option value="">सभी राज्य</option>
+            ${statesPresent.map((st) => `<option value="${esc(st)}" ${fState === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="be-field"><label>Membership Status</label>
+          <select name="mstatus">
+            <option value="">सभी स्थिति</option>
+            <option value="approved" ${mstatus === "approved" ? "selected" : ""}>✅ Approved</option>
+            <option value="pending" ${mstatus === "pending" ? "selected" : ""}>⏳ Pending</option>
+            <option value="rejected" ${mstatus === "rejected" ? "selected" : ""}>⛔ Rejected</option>
+            <option value="none" ${mstatus === "none" ? "selected" : ""}>None</option>
+          </select>
+        </div>
+        <div class="be-field"><label>Role / पद</label>
+          <select name="mrole">
+            <option value="">सभी रोल</option>
+            <option value="officer" ${mrole === "officer" ? "selected" : ""}>🏅 पदाधिकारी (Officer)</option>
+            <option value="member" ${mrole === "member" ? "selected" : ""}>सदस्य (Member)</option>
+            <option value="admin" ${mrole === "admin" ? "selected" : ""}>🛡️ Admin</option>
+            <option value="public" ${mrole === "public" ? "selected" : ""}>Public</option>
+          </select>
+        </div>
+        <div class="be-row" style="grid-column:1/-1;gap:8px">
+          <button type="submit" class="be-btn be-btn--primary be-btn--sm">खोजें / फ़िल्टर</button>
+          <button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="membershipmgmt">रीसेट</button>
+        </div>
+      </form>
+
+      ${
+        pageUsers.length
+          ? pageUsers
+              .map((u) => {
+                const off = officerMap.get(u.id);
+                const letter = letterMap.get(u.id);
+                return `<div class="be-card be-stack-sm" data-mm-user="${esc(u.id)}" style="border-left:4px solid ${off ? "#B8860B" : u.isMember ? "#147A46" : "#9CA3AF"}">
+                  <div class="be-row-between" style="gap:10px;flex-wrap:wrap">
+                    <div class="be-row" style="gap:10px;flex:1;min-width:220px">
+                      ${avatarHtml(u)}
+                      <div style="min-width:0;flex:1">
+                        <b>${esc(u.name)}</b> ${u.adminRole === "super" ? `<span class="be-chip be-chip--gold" style="font-size:10px">SUPER</span>` : ""}
+                        <div class="be-row" style="gap:4px;margin:3px 0;flex-wrap:wrap">
+                          ${u.memberNo ? `<span class="be-chip be-chip--green">${esc(u.memberNo)}</span>` : `<span class="be-chip">${esc(u.memberStatus || "none")}</span>`}
+                          ${off ? `<span class="be-chip be-chip--gold">🏅 ${esc(off.designation.split("(")[0].trim())}</span>` : ""}
+                          ${letter ? `<span class="be-chip ${letter.status === "issued" ? "be-chip--sky" : "be-chip--red"}">📜 ${esc(letter.letterNo)} (${esc(letter.status)})</span>` : ""}
+                        </div>
+                        <small class="be-hint">📞 +91 ${esc(u.mobile)} · 📍 ${esc(formatLocation(u.location))}${u.gotra ? ` · गोत्र: ${esc(u.gotra)}` : ""}</small>
+                      </div>
+                    </div>
+                    <div class="be-row" style="gap:5px;flex-wrap:wrap">
+                      <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="adm-mm-edit" data-id="${esc(u.id)}">✏️ Edit / Manage</button>
+                      <button type="button" class="be-btn be-btn--sm" data-act="adm-view-user" data-id="${esc(u.id)}">👁️ View</button>
+                      ${u.memberNo ? `<button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="nav" data-screen="verify" data-code="${esc(u.memberNo)}">🪪 ID Card</button>` : ""}
+                      <button type="button" class="be-btn be-btn--sm" data-act="adm-mm-letter" data-id="${esc(u.id)}">📜 ${letter ? "Letter Edit" : "Letter जारी"}</button>
+                    </div>
+                  </div>
+                </div>`;
+              })
+              .join("")
+          : `<div class="be-card"><p class="be-hint">इस खोज के अनुसार कोई सदस्य नहीं मिला।</p></div>`
+      }
+
+      ${
+        totalPages > 1
+          ? `<div class="be-card be-row-between" style="gap:8px;flex-wrap:wrap">
+               <small class="be-muted">पेज <b>${safePage}</b> / ${totalPages} (कुल ${filtered.length} सदस्य)</small>
+               <div class="be-row" style="gap:6px">
+                 <button type="button" class="be-btn be-btn--sm" ${safePage <= 1 ? "disabled" : ""} data-act="adm-mm-page" data-page="${safePage - 1}">‹ पिछला</button>
+                 <button type="button" class="be-btn be-btn--sm" ${safePage >= totalPages ? "disabled" : ""} data-act="adm-mm-page" data-page="${safePage + 1}">अगला ›</button>
+               </div>
+             </div>`
+          : ""
+      }
+    </div>
+  `;
+}
+
 // ============================================================================
 // 7. MORE SETTINGS — Clean Hub for All Remaining Legacy Modules (Zero Lost Functions!)
 // ============================================================================
 export function modMoreModules() {
   const u = currentUser();
-  const primary = new Set(["dashboard", "design", "mainoffice", "listing", "users", "officers", "polls", "gallery", "contact"]);
+  const primary = new Set(["dashboard", "listing", "userlistingapproval", "membershipmgmt", "design", "mainoffice", "users", "officers", "appointments", "polls", "gallery", "contact"]);
   const others = ADMIN_MODULES_META.filter((m) => !primary.has(m.id) && hasAdminMod(u, m.id));
   return `
     <div class="be-stack">

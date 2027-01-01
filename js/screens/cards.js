@@ -6,7 +6,7 @@
 import { esc } from "../utils/crypto.js";
 import { icon } from "../components/icons.js";
 import { backBar, brandLogoUrl } from "../components/ui.js";
-import { currentUser, isMember, approvedLeaderApp, verifyByCode } from "../services/store.js";
+import { currentUser, isMember, approvedLeaderApp, getAppointmentLetterForUser, verifyByCode } from "../services/store.js";
 
 export function renderRoleHelp(kind = "member") {
   const isOff = kind === "officer";
@@ -89,22 +89,32 @@ export function renderOfficerCard() {
 
 export function renderAppointment() {
   const u = currentUser();
-  const la = approvedLeaderApp(u);
-  if (!la) return renderRoleHelp("officer");
+  const appt = getAppointmentLetterForUser(u?.id);
+  if (!appt) return renderRoleHelp("officer");
+  const isRevoked = appt.status === "revoked";
   return `
     <div class="be-stack" data-screen="appointment">
       ${backBar("profile", "प्रोफ़ाइल पर वापस")}
+      ${
+        isRevoked
+          ? `<div class="be-alert be-alert--err"><span>⚠️ <b>यह नियुक्ति पत्र निरस्त (Revoked) किया जा चुका है।</b> ${esc(appt.revokeReason || "")}</span></div>`
+          : ""
+      }
       <div class="be-card be-card--warm">
-        <div class="be-row-between" style="margin-bottom:12px">
+        <div class="be-row-between" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
           <h2 class="be-card__title" style="margin:0">${icon("file", 22)} आधिकारिक नियुक्ति पत्र</h2>
-          <span class="be-chip be-chip--gold">${esc(la.officerNo)}</span>
+          <span class="be-chip ${isRevoked ? "be-chip--red" : "be-chip--gold"}">${esc(appt.letterNo)} · ${isRevoked ? "निरस्त" : "सक्रिय"}</span>
         </div>
+        <p class="be-hint" style="margin:0 0 12px">
+          <b>${esc(appt.designation)}</b> · ${esc(appt.orgName || "ब्राह्मण एकता")} · दिनांक: <b>${esc(appt.issueDate || "—")}</b>
+        </p>
         <div class="be-card-preview">
           <canvas id="canvas-appt-letter" width="900" height="1240" aria-label="आधिकारिक नियुक्ति पत्र" style="max-width:620px;width:100%"></canvas>
-          <div class="be-row" style="justify-content:center">
-            <button type="button" class="be-btn be-btn--primary" data-act="dl-card-png" data-kind="appointment">${icon("download", 18)} इमेज (PNG) डाउनलोड</button>
+          <div class="be-row" style="justify-content:center;flex-wrap:wrap">
+            <button type="button" class="be-btn be-btn--primary" data-act="dl-card-png" data-kind="appointment">${icon("download", 18)} इमेज (PNG)</button>
             <button type="button" class="be-btn be-btn--maroon" data-act="dl-card-pdf" data-kind="appointment">${icon("file", 18)} PDF डाउनलोड (A4)</button>
-            <button type="button" class="be-btn be-btn--gold" data-act="nav" data-screen="verify" data-code="${esc(la.officerNo)}">${icon("qr", 18)} QR सत्यापन जाँचें</button>
+            <button type="button" class="be-btn" data-act="print-doc" data-cid="canvas-appt-letter" data-title="Appointment Letter - ${esc(appt.letterNo)}">🖨️ प्रिंट / PDF सेव</button>
+            <button type="button" class="be-btn be-btn--gold" data-act="nav" data-screen="verify" data-code="${esc(appt.letterNo)}">${icon("qr", 18)} QR सत्यापन जाँचें</button>
           </div>
         </div>
       </div>
@@ -121,10 +131,10 @@ export function renderVerify(params = {}) {
       ${u ? backBar("home", "होम पर वापस") : backBar("login", "लॉगिन पर वापस")}
       <div class="be-card be-card--warm">
         <h2 class="be-card__title">${icon("qr", 22)} सार्वजनिक QR / पहचान संख्या सत्यापन केंद्र</h2>
-        <p class="be-hint" style="margin-bottom:12px">किसी भी ब्राह्मण एकता सदस्यता कार्ड (<code>BE-IND-XXXX</code>) या पदाधिकारी नियुक्ति पत्र (<code>BE-OFF-XX-XXXX</code>) की प्रामाणिकता तुरंत जाँचें।</p>
+        <p class="be-hint" style="margin-bottom:12px">किसी भी ब्राह्मण एकता राज्य-कोड सदस्यता कार्ड (<code>BE-UP-0001</code> / <code>BE-OD-0001</code> / पुराने <code>BE-IND-XXXX</code>) या पदाधिकारी नियुक्ति पत्र (<code>BE-OFF-UP-0001</code>) की प्रामाणिकता तुरंत जाँचें।</p>
         <form class="be-row" data-form="verify-code">
           <div class="be-field" style="flex:1;min-width:220px">
-            <input name="code" value="${esc(code)}" placeholder="उदा. BE-IND-XXXX या BE-OFF-XX-XXXX" required />
+            <input name="code" value="${esc(code)}" placeholder="उदा. BE-UP-0001 या BE-OFF-UP-0001" required />
           </div>
           <button type="submit" class="be-btn be-btn--primary">${icon("search", 16)} सत्यापित करें</button>
         </form>

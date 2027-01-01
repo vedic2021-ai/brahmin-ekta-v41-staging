@@ -42,6 +42,9 @@ function sortTieredListings(list, db) {
     const ta = isOfficialOrOfficerListing(a, db) ? 0 : 1;
     const tb = isOfficialOrOfficerListing(b, db) ? 0 : 1;
     if (ta !== tb) return ta - tb;
+    const oa = typeof a.order === "number" ? a.order : 9999;
+    const ob = typeof b.order === "number" ? b.order : 9999;
+    if (oa !== ob) return oa - ob;
     return (b.createdAt || 0) - (a.createdAt || 0);
   });
 }
@@ -166,25 +169,45 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
           </section>`
         : "",
 
-    feedSection: (sec) => `
+    feedSection: (sec) => {
+      const adminListings = publishedListings.filter((l) => l.sourceType !== "user");
+      const userListings = publishedListings.filter((l) => l.sourceType === "user");
+      return `
       <section class="be-stack-sm" data-home-sec="feedSection">
-        <div class="be-section-head">
-          <h2>${icon("sparkles", 18)} ${esc(sec.title || "प्रकाशित लिस्टिंग्स")}</h2>
-          <div class="be-row" style="gap:6px">
-            <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="listings">सभी लिस्टिंग ›</button>
-            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 13)} नई लिस्टिंग</button>
-          </div>
-        </div>
         ${
           db.settings.globalFeedEnabled
-            ? (publishedListings.length || publishedPosts.length)
-              ? `${publishedListings.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")}${publishedPosts.map((p) => postCardHtml(p, false, playingVideoId)).join("")}
-                 <button type="button" class="be-btn be-btn--full" style="background:#FFF8EB;border:1px solid rgba(212,175,55,.6);color:#4A0B13" data-act="nav" data-screen="listings">📋 VIEW ALL LISTINGS / सभी लिस्टिंग देखें ›</button>`
-              : `<div class="be-card"><p class="be-hint">अभी कोई प्रकाशित लिस्टिंग नहीं है। आप 'नई लिस्टिंग' से Text या Video सबमिट कर सकते हैं।</p></div>`
+            ? `
+              ${
+                adminListings.length
+                  ? `<div class="be-stack-sm" data-home-admin-listings="true">
+                       <div class="be-section-head">
+                         <h2>🛡️ ${esc(sec.title || "आधिकारिक प्रकाशन (Admin Listings)")}</h2>
+                       </div>
+                       ${adminListings.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")}
+                     </div>`
+                  : ""
+              }
+              <div class="be-stack-sm" data-home-user-listings="true" style="margin-top:4px">
+                <div class="be-section-head">
+                  <h2>${icon("sparkles", 18)} सदस्यों की स्वीकृत लिस्टिंग्स (${userListings.length})</h2>
+                  <div class="be-row" style="gap:6px">
+                    <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="listings">सभी User Listings ›</button>
+                    <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="create">${icon("plus", 13)} नई लिस्टिंग</button>
+                  </div>
+                </div>
+                ${
+                  userListings.length || publishedPosts.length
+                    ? `${userListings.map((l) => listingFeedCardHtml(l, playingVideoId)).join("")}${publishedPosts.map((p) => postCardHtml(p, false, playingVideoId)).join("")}
+                       <button type="button" class="be-btn be-btn--full" style="background:#FFF8EB;border:1px solid rgba(212,175,55,.6);color:#4A0B13" data-act="nav" data-screen="listings">📋 सभी यूज़र लिस्टिंग्स देखें ›</button>`
+                    : `<div class="be-card"><p class="be-hint">अभी कोई स्वीकृत यूज़र लिस्टिंग नहीं है। आप 'नई लिस्टिंग' से Text, Video या Photo सबमिट कर सकते हैं।</p></div>`
+                }
+              </div>
+            `
             : `<div class="be-card"><p class="be-hint">प्रशासक द्वारा फ़ीड अस्थायी रूप से बंद है।</p></div>`
         }
       </section>
-    `,
+    `;
+    },
 
     gallerySection: (sec) =>
       db.settings?.galleryEnabled && activeGallery.length
@@ -287,7 +310,12 @@ export function renderListings(params = {}, playingVideoId = "") {
       return true;
     })
     .filter((l) => (!cat || l.category === cat) && (!q || `${l.title} ${l.description} ${l.category} ${l.authorDisplayName || ""}`.toLowerCase().includes(q)))
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    .sort((a, b) => {
+      const oa = typeof a.order === "number" ? a.order : 9999;
+      const ob = typeof b.order === "number" ? b.order : 9999;
+      if (oa !== ob) return oa - ob;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
 
   return `
     <div class="be-stack" data-screen="listings">
@@ -519,7 +547,7 @@ export function renderPostDetail(params = {}, playingVideoId = "") {
 export function renderCreatePost(params = {}, draft = {}) {
   const u = currentUser();
   const db = getDb();
-  const activeTab = params.type === "video" ? "video" : "text";
+  const activeTab = params.type === "video" ? "video" : params.type === "photo" ? "photo" : "text";
   const draftTitle = String(draft?.title ?? "");
   const draftDesc = String(draft?.description ?? "");
   const draftVideoUrl = String(draft?.videoUrl ?? "");
@@ -530,33 +558,39 @@ export function renderCreatePost(params = {}, draft = {}) {
       <div class="be-card be-card--warm">
         <h2 class="be-card__title">${icon("plus", 20)} LIST YOUR LISTING — नई लिस्टिंग सबमिट करें</h2>
         <div class="be-alert be-alert--info" style="margin-bottom:12px">
-          <span>ℹ️ आप <b>TEXT LISTING</b> या <b>VIDEO LINK LISTING (YouTube / Facebook)</b> भेज सकते हैं। आपकी लिस्टिंग पहले <b>Admin Approval (Pending)</b> में जाएगी और स्वीकृति के बाद ही Home Page पर दिखाई देगी।</span>
+          <span>ℹ️ आप <b>TEXT</b>, <b>VIDEO LINK (YouTube / Facebook)</b> या <b>PHOTO LISTING</b> भेज सकते हैं। आपकी लिस्टिंग पहले <b>Admin Approval (Pending)</b> में जाएगी और स्वीकृति के बाद ही सार्वजनिक रूप से दिखाई देगी।</span>
         </div>
 
         <div class="be-tabs" style="margin-bottom:14px" role="tablist" aria-label="लिस्टिंग प्रकार">
-          <button type="button" class="be-tab ${activeTab === "text" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="text" role="tab" aria-selected="${activeTab === "text"}">📝 TEXT LISTING</button>
-          <button type="button" class="be-tab ${activeTab === "video" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="video" role="tab" aria-selected="${activeTab === "video"}">▶️ VIDEO LINK LISTING</button>
+          <button type="button" class="be-tab ${activeTab === "text" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="text" role="tab" aria-selected="${activeTab === "text"}">📝 TEXT</button>
+          <button type="button" class="be-tab ${activeTab === "video" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="video" role="tab" aria-selected="${activeTab === "video"}">▶️ VIDEO LINK</button>
+          <button type="button" class="be-tab ${activeTab === "photo" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="photo" role="tab" aria-selected="${activeTab === "photo"}">📸 PHOTO</button>
         </div>
 
         <form class="be-stack-sm" data-form="user-submit-listing">
           <input type="hidden" name="listingType" value="${activeTab}" />
           <div class="be-field">
             <label for="ul-title">शीर्षक (Heading) *</label>
-            <input id="ul-title" name="title" value="${esc(draftTitle)}" placeholder="${activeTab === "video" ? "वीडियो का स्पष्ट शीर्षक लिखें..." : "अपनी लिस्टिंग का शीर्षक लिखें..."}" required minlength="3" maxlength="140" />
+            <input id="ul-title" name="title" value="${esc(draftTitle)}" placeholder="${activeTab === "video" ? "वीडियो का स्पष्ट शीर्षक लिखें..." : activeTab === "photo" ? "फ़ोटो का स्पष्ट शीर्षक लिखें..." : "अपनी लिस्टिंग का शीर्षक लिखें..."}" required minlength="3" maxlength="140" />
           </div>
           ${
             activeTab === "video"
               ? `<div class="be-field">
                   <label for="ul-video">YouTube या Facebook Video Link *</label>
                   <input id="ul-video" name="videoUrl" type="text" inputmode="url" autocomplete="off" value="${esc(draftVideoUrl)}" placeholder="https://youtu.be/... या https://www.facebook.com/watch/?v=..." required />
-                  <small class="be-hint">समर्थित: YouTube (watch, youtu.be, shorts, live) एवं Facebook (watch, videos, reel, fb.watch)। केवल लिंक डालने से खाली लिस्टिंग नहीं बनेगी।</small>
+                  <small class="be-hint">समर्थित: YouTube (watch, youtu.be, shorts, live) एवं Facebook (watch, videos, reel, fb.watch)।</small>
                 </div>
                 <div id="ul-video-preview">${videoPreviewMarkup(draftVideoUrl)}</div>`
               : ""
           }
           <div class="be-field">
-            <label for="ul-desc">${activeTab === "video" ? "संक्षिप्त विवरण (Optional)" : "अपना संदेश / Text *"}</label>
-            <textarea id="ul-desc" name="description" placeholder="${activeTab === "video" ? "वीडियो के बारे में कुछ लिखें..." : "पूरा टेक्स्ट लिखें..."}" ${activeTab === "text" ? "required" : ""}>${esc(draftDesc)}</textarea>
+            <label for="ul-image">${activeTab === "photo" ? "फ़ोटो चुनें / Upload करें *" : "फ़ोटो जोड़ें (वैकल्पिक — JPG/PNG/WebP)"}</label>
+            <input id="ul-image" name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="ul-image-preview" ${activeTab === "photo" ? "required" : ""} />
+            <div id="ul-image-preview" class="be-img-prev-slot"></div>
+          </div>
+          <div class="be-field">
+            <label for="ul-desc">${activeTab === "video" || activeTab === "photo" ? "संक्षिप्त विवरण (Optional)" : "अपना संदेश / Text *"}</label>
+            <textarea id="ul-desc" name="description" placeholder="${activeTab === "video" ? "वीडियो के बारे में कुछ लिखें..." : activeTab === "photo" ? "फ़ोटो के बारे में कुछ लिखें..." : "पूरा टेक्स्ट लिखें..."}" ${activeTab === "text" ? "required" : ""}>${esc(draftDesc)}</textarea>
           </div>
           <div class="be-row">
             <button type="submit" class="be-btn be-btn--primary">${icon("check", 18)} Admin Approval के लिए सबमिट करें</button>
@@ -571,15 +605,16 @@ export function renderCreatePost(params = {}, draft = {}) {
             ? myListings
                 .map((l) => {
                   const vInfo = l.videoUrl ? inspectVideoUrl(l.videoUrl) : null;
+                  const thumb = safeUrl(l.image) || (vInfo?.provider === "youtube" ? vInfo.thumbUrl : "");
                   return `<div class="be-row-between" style="padding:10px 0;border-bottom:1px solid var(--be-border);gap:10px;align-items:flex-start">
                     <div class="be-row" style="gap:10px;flex:1;min-width:0;align-items:flex-start">
-                      ${vInfo?.provider === "youtube" && vInfo.thumbUrl ? `<img src="${esc(vInfo.thumbUrl)}" alt="" style="width:68px;height:44px;object-fit:cover;border-radius:8px;flex-shrink:0" />` : ""}
+                      ${thumb ? `<img src="${esc(thumb)}" alt="" style="width:68px;height:46px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--be-border)" />` : ""}
                       <div style="min-width:0;flex:1">
                         <b style="overflow-wrap:anywhere">${esc(l.title)}</b>
-                        <div class="be-row" style="gap:5px;margin-top:4px">
-                          <span class="be-chip">${esc(l.listingType === "video" ? (vInfo?.provider === "facebook" ? "Facebook Video" : "YouTube Video") : "Text")}</span>
+                        <div class="be-row" style="gap:5px;margin-top:4px;flex-wrap:wrap">
+                          <span class="be-chip">${esc(l.listingType === "video" ? (vInfo?.provider === "facebook" ? "Facebook Video" : "YouTube Video") : l.listingType === "photo" ? "Photo" : "Text")}</span>
                           <span class="be-chip ${l.status === "approved" && l.published ? "be-chip--green" : l.status === "rejected" ? "be-chip--red" : "be-chip--saffron"}">
-                            ${l.status === "approved" && l.published ? "प्रकाशित (Live)" : l.status === "rejected" ? "अस्वीकृत" : "Admin Approval लंबित"}
+                            ${l.status === "approved" && l.published ? "✓ Approved (Live)" : l.status === "rejected" ? "✕ Rejected (अस्वीकृत)" : "⏳ Pending (लंबित)"}
                           </span>
                         </div>
                         ${vInfo?.valid ? `<a class="be-btn be-btn--sm" style="margin-top:6px" href="${esc(vInfo.watchUrl)}" target="_blank" rel="noopener noreferrer">↗ वीडियो लिंक खोलें</a>` : ""}

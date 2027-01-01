@@ -286,10 +286,17 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   ctx.font = '600 18px "Noto Sans Devanagari", sans-serif';
   ctx.fillText("संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!", 232, 184);
 
-  const apptNo = leaderApp?.officerNo || `BE-APPT-${new Date().getFullYear()}-001`;
-  const apptDate = leaderApp?.approvedAt
+  const apptNo = leaderApp?.letterNo || leaderApp?.officerNo || `BE-APPT-${new Date().getFullYear()}-001`;
+  const rawDate = leaderApp?.issueDate || "";
+  const apptDate = rawDate
+    ? (isNaN(Date.parse(rawDate)) ? rawDate : new Date(rawDate).toLocaleDateString("en-IN"))
+    : leaderApp?.approvedAt
     ? new Date(leaderApp.approvedAt).toLocaleDateString("en-IN")
     : new Date().toLocaleDateString("en-IN");
+  const orgName = String(leaderApp?.orgName || "ब्राह्मण एकता (BRAHMIN EKTA)").trim();
+  const sigName = String(leaderApp?.authorizedBy || "Brahmin Ekta").trim();
+  const sigTitle = String(leaderApp?.authorizedTitle || "राष्ट्रीय अध्यक्ष / महामंत्री").trim();
+  const extraNote = String(leaderApp?.note || "").trim();
 
   // Ref & Date row
   ctx.fillStyle = "#4A0B13";
@@ -311,17 +318,17 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   ctx.fillStyle = "#221315";
   ctx.font = '600 22px "Noto Sans Devanagari", sans-serif';
   let y = 446;
-  ctx.fillText(`प्रिय श्री / सुश्री ${user?.name || "—"},`, 74, y);
+  ctx.fillText(`प्रिय श्री / सुश्री ${user?.name || leaderApp?.userName || "—"},`, 74, y);
   y += 50;
 
   ctx.font = '500 20px "Noto Sans Devanagari", sans-serif';
   const loc = leaderApp?.area || formatLocation(user?.location);
-  const para1 = `अत्यंत हर्ष एवं गौरव के साथ सूचित किया जाता है कि समाज के प्रति आपकी निष्ठा, सेवा भावना एवं संगठनात्मक योग्यता को देखते हुए आपको "ब्राह्मण एकता (BRAHMIN EKTA)" के अंतर्गत निम्नलिखित पद पर नियुक्त किया जाता है:`;
+  const para1 = `अत्यंत हर्ष एवं गौरव के साथ सूचित किया जाता है कि समाज के प्रति आपकी निष्ठा, सेवा भावना एवं संगठनात्मक योग्यता को देखते हुए आपको "${orgName}" के अंतर्गत निम्नलिखित पद पर नियुक्त किया जाता है:`;
   y = wrapText(ctx, para1, 74, y, W - 148, 34, 5);
-  y += 26;
+  y += 24;
 
   // Appointment Highlight Box
-  roundRect(ctx, 74, y, W - 148, 178, 16);
+  roundRect(ctx, 74, y, W - 148, 206, 16);
   ctx.fillStyle = "#FFF4E0";
   ctx.fill();
   ctx.strokeStyle = "#D4AF37";
@@ -329,33 +336,36 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   ctx.stroke();
 
   const details = [
+    ["संगठन का नाम:", orgName],
     ["मनोनीत पद:", leaderApp?.designation || "पदाधिकारी"],
     ["संगठनात्मक स्तर:", leaderApp?.level || "District"],
-    ["आवंटित कार्यक्षेत्र:", loc],
-    ["सदस्यता संख्या:", user?.memberNo || "—"],
+    ["आवंटित कार्यक्षेत्र:", loc || "अखिल भारतीय"],
+    ["सदस्यता संख्या:", user?.memberNo || leaderApp?.memberNo || "—"],
   ];
-  let dy = y + 26;
+  let dy = y + 22;
   for (const [k, v] of details) {
     ctx.fillStyle = "#6B141E";
-    ctx.font = 'bold 20px "Noto Sans Devanagari", sans-serif';
-    ctx.fillText(k, 102, dy);
+    ctx.font = 'bold 19px "Noto Sans Devanagari", sans-serif';
+    ctx.fillText(k, 100, dy);
     ctx.fillStyle = "#221315";
-    ctx.font = 'bold 20px "Noto Sans Devanagari", sans-serif';
-    wrapText(ctx, v, 310, dy, 460, 28, 2);
-    dy += 36;
+    ctx.font = 'bold 19px "Noto Sans Devanagari", sans-serif';
+    wrapText(ctx, v, 300, dy, 480, 26, 1);
+    dy += 35;
   }
-  y += 214;
+  y += 224;
 
-  ctx.font = '500 20px "Noto Sans Devanagari", sans-serif';
+  ctx.font = '500 19px "Noto Sans Devanagari", sans-serif';
   ctx.fillStyle = "#221315";
-  const para2 = `आपसे अपेक्षा की जाती है कि आप संगठन के संविधान, मर्यादा एवं सामाजिक एकता के आदर्शों का पालन करते हुए अपने कार्यक्षेत्र में ब्राह्मण समाज के शैक्षिक, सांस्कृतिक और कल्याणकारी कार्यों को आगे बढ़ाएँगे।`;
-  y = wrapText(ctx, para2, 74, y, W - 148, 34, 5);
-  y += 18;
+  const para2 = extraNote || `आपसे अपेक्षा की जाती है कि आप संगठन के संविधान, मर्यादा एवं सामाजिक एकता के आदर्शों का पालन करते हुए अपने कार्यक्षेत्र में ब्राह्मण समाज के शैक्षिक, सांस्कृतिक और कल्याणकारी कार्यों को आगे बढ़ाएँगे।`;
+  y = wrapText(ctx, para2, 74, y, W - 148, 30, 3);
+  y += 12;
+  ctx.font = '500 17.5px "Noto Sans Devanagari", sans-serif';
+  ctx.fillStyle = "#4A3235";
   const para3 = `यह नियुक्ति पत्र डिजिटल QR कोड द्वारा सत्यापित है। किसी भी अनुशासनात्मक कारण से केंद्रीय कार्यकारिणी को इसे संशोधित या निरस्त करने का अधिकार सुरक्षित है।`;
-  y = wrapText(ctx, para3, 74, y, W - 148, 32, 4);
+  y = wrapText(ctx, para3, 74, y, W - 148, 27, 3);
 
-  // Bottom Seal, Signature & QR
-  const baseY = H - 250;
+  // Bottom Seal, Signature & QR (always cleanly below para3!)
+  const baseY = Math.max(H - 228, y + 36);
   // QR Box left
   const qrPayload = `${verifyBaseUrl || "https://brahminekta.in"}/#verify?code=${encodeURIComponent(apptNo)}&type=appointment`;
   ctx.fillStyle = "#FFFFFF";
@@ -389,7 +399,7 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   ctx.fillText("ब्राह्मण एकता", W / 2, baseY + 58);
   ctx.fillStyle = "#B8860B";
   ctx.font = 'bold 13px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText("OFFICIAL SEAL", W / 2, baseY + 82);
+  ctx.fillText(String(leaderApp?.sealText || "OFFICIAL SEAL").slice(0, 14), W / 2, baseY + 82);
   ctx.fillStyle = "#6B141E";
   ctx.font = '600 12px "Noto Sans Devanagari", sans-serif';
   ctx.fillText("अखिल भारतीय", W / 2, baseY + 102);
@@ -398,19 +408,31 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   // Signature block right
   ctx.textAlign = "center";
   ctx.fillStyle = "#4A0B13";
-  ctx.font = 'italic bold 26px Georgia, serif';
-  ctx.fillText("Brahmin Ekta", W - 190, baseY + 50);
+  ctx.font = 'italic bold 24px Georgia, serif';
+  ctx.fillText(sigName.slice(0, 22), W - 190, baseY + 50);
   ctx.strokeStyle = "#4A0B13";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(W - 300, baseY + 90);
   ctx.lineTo(W - 80, baseY + 90);
   ctx.stroke();
-  ctx.font = 'bold 17px "Noto Sans Devanagari", sans-serif';
-  ctx.fillText("राष्ट्रीय अध्यक्ष / महामंत्री", W - 190, baseY + 104);
+  ctx.font = 'bold 16px "Noto Sans Devanagari", sans-serif';
+  ctx.fillText(sigTitle.slice(0, 28), W - 190, baseY + 104);
   ctx.fillStyle = "#7D595D";
-  ctx.font = '600 14px "Noto Sans Devanagari", sans-serif';
-  ctx.fillText("ब्राह्मण एकता केंद्रीय कार्यालय", W - 190, baseY + 130);
+  ctx.font = '600 13px "Noto Sans Devanagari", sans-serif';
+  ctx.fillText(orgName.slice(0, 28), W - 190, baseY + 130);
+
+  // Revoked diagonal watermark if revoked
+  if (leaderApp?.status === "revoked") {
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(-0.45);
+    ctx.fillStyle = "rgba(185, 28, 28, 0.22)";
+    ctx.font = 'bold 110px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("REVOKED / निरस्त", 0, 0);
+    ctx.restore();
+  }
 
   // Bottom bar
   ctx.fillStyle = "#4A0B13";
@@ -418,7 +440,7 @@ export async function renderAppointmentLetterCanvas(canvas, user, leaderApp, ver
   ctx.fillStyle = "#FFE7A8";
   ctx.textAlign = "center";
   ctx.font = '600 14px "Noto Sans Devanagari", sans-serif';
-  ctx.fillText("सत्यापित डिजिटल दस्तावेज़ · BRAHMIN EKTA (All India Community Platform)", W / 2, H - 56);
+  ctx.fillText(`सत्यापित डिजिटल दस्तावेज़ · ${orgName.slice(0, 38)}`, W / 2, H - 56);
 }
 
 export async function renderSharePosterCanvas(canvas, { title, message, url }) {
@@ -563,4 +585,16 @@ export function downloadCanvasPdf(canvas, filename = "document.pdf", landscape =
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export function printCanvasDoc(canvas, title = "BRAHMIN EKTA Document") {
+  if (!canvas) return;
+  const dataUrl = canvas.toDataURL("image/png");
+  const w = window.open("", "_blank", "width=850,height=1050");
+  if (!w) {
+    window.print();
+    return;
+  }
+  w.document.write(`<!doctype html><html><head><title>${String(title).replace(/[<>]/g, "")}</title><style>@page{margin:8mm}body{margin:0;display:flex;justify-content:center;align-items:flex-start;background:#fff}img{max-width:100%;height:auto}</style></head><body><img src="${dataUrl}" onload="setTimeout(()=>{window.print();},150)" /></body></html>`);
+  w.document.close();
 }

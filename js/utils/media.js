@@ -199,8 +199,8 @@ export async function compressImageFile(file, { maxDim = 900, quality = 0.72, ma
  */
 export async function uploadImageWithGuard(file, uploadCfg, onUsageUpdate) {
   const compressed = await compressImageFile(file, {
-    maxDim: uploadCfg?.maxDim || 800,
-    quality: uploadCfg?.quality || 0.72,
+    maxDim: uploadCfg?.maxDim || 720,
+    quality: uploadCfg?.quality || 0.68,
     ...(uploadCfg?.maxBytes ? { maxBytes: uploadCfg.maxBytes } : {}),
   });
 

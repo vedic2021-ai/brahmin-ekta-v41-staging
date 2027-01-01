@@ -12,6 +12,7 @@ import {
   renderSharePosterCanvas,
   downloadCanvasPng,
   downloadCanvasPdf,
+  printCanvasDoc,
 } from "./utils/docs.js";
 import { getDistrictsForState, getBlocksForDistrict, formatLocation } from "./data/india-locations.js";
 import {
@@ -110,6 +111,15 @@ import {
   updateHomeSection,
   updateMenuItem,
   setCloudSessionUser,
+  onStorageError,
+  reloadFromLocalStorage,
+  refreshDataFromSource,
+  getAppointmentLetterForUser,
+  adminSaveAppointmentLetter,
+  adminIssueAppointmentLetter,
+  adminRevokeAppointmentLetter,
+  adminDeleteAppointmentLetter,
+  adminSaveFullMember,
 } from "./services/store.js";
 import {
   fbSignInWithEmail,
@@ -123,6 +133,7 @@ import {
   adminStripHtml,
   adminHeaderHtml,
   headerHtml,
+  installBannerHtml,
   bottomNavHtml,
   footerHtml,
   installGuideModalHtml,
@@ -189,7 +200,10 @@ function closeModal({ fromPopState = false } = {}) {
 
 // Detect standalone installed PWA mode
 function checkInstalled() {
+  let savedInstalled = false;
+  try { savedInstalled = localStorage.getItem("be_pwa_installed_v1") === "1"; } catch (_) {}
   ui.isInstalled =
+    savedInstalled ||
     window.matchMedia("(display-mode: standalone)").matches ||
     window.navigator.standalone === true ||
     document.referrer.includes("android-app://");
@@ -302,6 +316,7 @@ function setupPwa() {
   window.addEventListener("appinstalled", () => {
     ui.deferredPrompt = null;
     ui.isInstalled = true;
+    try { localStorage.setItem("be_pwa_installed_v1", "1"); } catch (_) {}
     ui.modal = null;
     toast("🎉 बधाई! ब्राह्मण एकता ऐप सफलतापूर्वक इंस्टॉल हो गया।");
     renderApp();
@@ -396,6 +411,26 @@ function renderModal() {
     root.innerHTML = adminUserViewModalHtml(ui.modal.data);
   } else if (ui.modal.type === "adm-user-edit") {
     root.innerHTML = adminUserEditModalHtml(ui.modal.data, currentUser());
+  } else if (ui.modal.type === "adm-appt-preview") {
+    const al = ui.modal.data?.letter || {};
+    root.innerHTML = `
+      <div class="be-modal-backdrop" data-act="close-modal">
+        <div class="be-modal" role="dialog" aria-modal="true" style="max-width:680px" data-stop-prop>
+          <div class="be-modal__head">
+            <h3>📜 नियुक्ति पत्र पूर्वावलोकन (${esc(al.letterNo || "")})</h3>
+            <button type="button" class="be-modal__close" data-act="close-modal">×</button>
+          </div>
+          <div class="be-modal__body be-card-preview">
+            <canvas id="modal-appt-canvas" width="900" height="1240" style="max-width:100%;width:520px;border-radius:8px;border:1px solid var(--be-border)"></canvas>
+          </div>
+          <div class="be-modal__foot">
+            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="print-doc" data-cid="modal-appt-canvas" data-title="Appointment Letter - ${esc(al.letterNo || "")}">🖨️ प्रिंट / PDF</button>
+            <button type="button" class="be-btn be-btn--maroon be-btn--sm" data-act="dl-modal-appt-pdf" data-code="${esc(al.letterNo || "Appointment-Letter")}">PDF डाउनलोड</button>
+            <button type="button" class="be-btn be-btn--sm" data-act="close-modal">बंद करें</button>
+          </div>
+        </div>
+      </div>
+    `;
   } else if (ui.modal.type === "share") {
     const db = getDb();
     const shareUrl = getOfficialShareUrl(db);
@@ -441,9 +476,9 @@ async function hydrateCanvases(screen) {
     const c = document.getElementById("canvas-officer-card");
     if (c && la) await renderIdCardCanvas(c, u, { isOfficer: true, leaderApp: la, verifyBaseUrl: verifyBase });
   } else if (screen === "appointment" && u) {
-    const la = approvedLeaderApp(u);
+    const appt = getAppointmentLetterForUser(u.id);
     const c = document.getElementById("canvas-appt-letter");
-    if (c && la) await renderAppointmentLetterCanvas(c, u, la, verifyBase);
+    if (c && appt) await renderAppointmentLetterCanvas(c, u, appt, verifyBase);
   }
 }
 
@@ -482,6 +517,7 @@ function renderApp() {
     : `
       ${modeStripHtml(view)}
       ${headerHtml({ screen: s.screen, view, isInstalled: ui.isInstalled })}
+      ${!isAuthScreen || s.screen === "splash" ? installBannerHtml(ui.isInstalled) : ""}
       <main class="be-main ${isAuthScreen ? "is-auth" : ""}">
         ${renderScreen(s.screen, s.params)}
       </main>
@@ -918,8 +954,18 @@ document.addEventListener("click", async (e) => {
         break;
       case "adm-move": {
         const coll = btn.dataset.coll;
+        const dir = Number(btn.dataset.dir) || -1;
         const orderKey = coll === "designations" ? "rank" : "order";
-        moveItemOrder(coll, btn.dataset.id, Number(btn.dataset.dir) || -1, orderKey);
+        let neighborId = "";
+        if (coll === "listings") {
+          const cards = [...(btn.closest(".be-stack")?.querySelectorAll("[data-adm-listing-id]") || [])];
+          const curIdx = cards.findIndex((el) => el.dataset.admListingId === btn.dataset.id);
+          const adjIdx = curIdx + dir;
+          if (curIdx >= 0 && adjIdx >= 0 && adjIdx < cards.length) {
+            neighborId = cards[adjIdx].dataset.admListingId || "";
+          }
+        }
+        moveItemOrder(coll, btn.dataset.id, dir, orderKey, neighborId);
         toast("क्रम अपडेट हुआ!");
         break;
       }
@@ -981,6 +1027,108 @@ document.addEventListener("click", async (e) => {
         deleteListing(btn.dataset.id);
         toast("लिस्टिंग हटाई गई।");
         break;
+      case "adm-refresh-data": {
+        btn.disabled = true;
+        const origTxt = btn.innerHTML;
+        btn.innerHTML = "⏳ अपडेट हो रहा है...";
+        const res = await refreshDataFromSource();
+        btn.disabled = false;
+        btn.innerHTML = origTxt;
+        if (res.ok) {
+          toast(res.message, 4200);
+        } else {
+          toast(`⚠️ ${res.error || "डेटा रीफ़्रेश नहीं हो सका।"}`, 4500);
+        }
+        renderApp();
+        break;
+      }
+      case "print-doc": {
+        const c = document.getElementById(btn.dataset.cid || "canvas-appt-letter");
+        if (c) printCanvasDoc(c, btn.dataset.title || "BRAHMIN EKTA Document");
+        break;
+      }
+      case "dl-modal-appt-pdf": {
+        const c = document.getElementById("modal-appt-canvas");
+        if (c) {
+          downloadCanvasPdf(c, `Brahmin-Ekta-${btn.dataset.code || "Appointment-Letter"}.pdf`, false);
+          toast("✅ नियुक्ति पत्र PDF डाउनलोड शुरू हुआ!");
+        }
+        break;
+      }
+      case "adm-edit-appt":
+        setAdminMod("appointments", { editApptId: btn.dataset.id });
+        break;
+      case "adm-issue-appt":
+        adminIssueAppointmentLetter(btn.dataset.id);
+        toast("✅ नियुक्ति पत्र जारी किया गया व User Profile में उपलब्ध!");
+        break;
+      case "adm-revoke-appt": {
+        const reason = window.prompt("नियुक्ति पत्र निरस्त करने का कारण लिखें (वैकल्पिक):", "प्रशासक द्वारा निरस्त");
+        if (reason === null) break;
+        adminRevokeAppointmentLetter(btn.dataset.id, reason);
+        toast("⛔ नियुक्ति पत्र निरस्त किया गया।");
+        break;
+      }
+      case "adm-del-appt":
+        adminDeleteAppointmentLetter(btn.dataset.id);
+        toast("नियुक्ति पत्र हटाया गया।");
+        break;
+      case "adm-ula-filter":
+        setAdminMod("userlistingapproval", {
+          tab: btn.dataset.tab || "pending",
+          kind: btn.dataset.kind || "all",
+          q: btn.dataset.q || "",
+          page: btn.dataset.page || "1",
+        });
+        break;
+      case "adm-ula-edit":
+        setAdminMod("userlistingapproval", {
+          tab: btn.dataset.tab || getSession().params?.tab || "pending",
+          kind: getSession().params?.kind || "all",
+          q: getSession().params?.q || "",
+          page: getSession().params?.page || "1",
+          editListingId: btn.dataset.id,
+        });
+        break;
+      case "adm-ula-approve":
+        updateListing(btn.dataset.id, { status: "approved", published: true, active: true });
+        toast("✅ यूज़र लिस्टिंग स्वीकृत व User Listing पेज पर प्रकाशित!");
+        setAdminMod("userlistingapproval", { tab: btn.dataset.tab || getSession().params?.tab || "pending", kind: getSession().params?.kind || "all", q: getSession().params?.q || "", page: getSession().params?.page || "1" });
+        break;
+      case "adm-ula-reject":
+        updateListing(btn.dataset.id, { status: "rejected", published: false });
+        toast("⛔ यूज़र लिस्टिंग अस्वीकृत की गई (सार्वजनिक से छिपी रहेगी)।");
+        setAdminMod("userlistingapproval", { tab: btn.dataset.tab || getSession().params?.tab || "pending", kind: getSession().params?.kind || "all", q: getSession().params?.q || "", page: getSession().params?.page || "1" });
+        break;
+      case "adm-mm-edit": {
+        const uObj = (getDb().users || []).find((x) => x.id === btn.dataset.id);
+        if (uObj) openModal({ type: "adm-user-edit", data: uObj });
+        break;
+      }
+      case "adm-mm-letter": {
+        closeModal();
+        const existing = (getDb().appointmentLetters || []).find((x) => x.userId === btn.dataset.id);
+        if (existing) setAdminMod("appointments", { editApptId: existing.id });
+        else setAdminMod("appointments", { preselectUserId: btn.dataset.id });
+        break;
+      }
+      case "adm-mm-page":
+        setAdminMod("membershipmgmt", { ...(getSession().params || {}), page: btn.dataset.page || "1" });
+        break;
+      case "adm-preview-appt": {
+        const al = (getDb().appointmentLetters || []).find((x) => x.id === btn.dataset.id);
+        if (!al) break;
+        const uObj = (getDb().users || []).find((x) => x.id === al.userId) || { name: al.userName, memberNo: al.memberNo, location: {} };
+        openModal({ type: "adm-appt-preview", data: { letter: al, user: uObj } });
+        setTimeout(async () => {
+          const cv = document.getElementById("modal-appt-canvas");
+          if (cv) {
+            const verifyBase = getDb().settings?.appDownloadUrl || window.location.origin;
+            await renderAppointmentLetterCanvas(cv, uObj, al, verifyBase);
+          }
+        }, 30);
+        break;
+      }
       case "adm-edit-cat":
         setAdminMod("categories", { editCatId: btn.dataset.id });
         break;
@@ -1276,6 +1424,33 @@ document.addEventListener("change", (e) => {
     const reader = new FileReader();
     reader.onload = () => {
       thumbEl.innerHTML = `<img src="${reader.result}" alt="" />`;
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+
+  // Generic Live Image Preview for Listing Add/Edit, Thumbnail, Main Office & User Create
+  if (e.target.matches("input[type='file'][data-preview-target]")) {
+    const file = e.target.files?.[0];
+    const targetId = e.target.dataset.previewTarget;
+    const slot = targetId ? document.getElementById(targetId) : null;
+    if (!file || !slot) return;
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    if (!allowed.includes(String(file.type || "").toLowerCase()) && !/\.(jpe?g|png|webp)$/i.test(file.name || "")) {
+      e.target.value = "";
+      slot.innerHTML = `<small style="color:#C82333">⛔ केवल JPG, PNG या WebP फ़ोटो चुनें।</small>`;
+      toast("⛔ केवल JPG, PNG या WebP फ़ोटो चुनें।");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      e.target.value = "";
+      slot.innerHTML = `<small style="color:#C82333">⛔ फ़ोटो 5 MB से छोटी होनी चाहिए।</small>`;
+      toast("⛔ फ़ोटो 5 MB से छोटी होनी चाहिए।");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      slot.innerHTML = `<div class="be-img-prev-card"><img src="${reader.result}" alt="Preview" /><span>✅ चयनित (${formatBytes(file.size)}) — Save करने पर सुरक्षित होगी</span></div>`;
     };
     reader.readAsDataURL(file);
     return;
@@ -1731,11 +1906,17 @@ document.addEventListener("submit", async (e) => {
         if (f) {
           const up = await uploadImageWithGuard(f, { ...(db.settings.uploadCfg || {}), maxBytes: 5 * 1024 * 1024 }, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
           patch.image = up.url;
-          if (existingType !== "live") patch.listingType = "photo";
+          if (existingType !== "live" && existingType !== "video" && !vInfo.valid) patch.listingType = "photo";
         }
+        const retMod = String(fd.get("returnMod") || "listing");
+        const retTab = String(fd.get("returnTab") || "");
         const retMode = String(fd.get("returnMode") || getSession().params?.mode || (existingType === "live" ? "live" : "all"));
         updateListing(String(fd.get("id")), patch);
-        setAdminMod("listing", { mode: retMode });
+        if (retMod === "userlistingapproval") {
+          setAdminMod("userlistingapproval", { tab: retTab || getSession().params?.tab || "pending", kind: getSession().params?.kind || "all", q: getSession().params?.q || "", page: getSession().params?.page || "1" });
+        } else {
+          setAdminMod("listing", { mode: retMode });
+        }
         toast("✅ लिस्टिंग अपडेट हुई!");
         break;
       }
@@ -1924,11 +2105,21 @@ document.addEventListener("submit", async (e) => {
         break;
       // ---- v4.1.2 NEW FORM HANDLERS ----
       case "user-submit-listing": {
-        const listingType = fd.get("listingType") === "video" ? "video" : "text";
+        const rawType = String(fd.get("listingType") || "text");
+        const listingType = rawType === "video" ? "video" : rawType === "photo" ? "photo" : "text";
         const vUrlRaw = String(fd.get("videoUrl") || "").trim();
         const vInfo = listingType === "video" ? inspectVideoUrl(vUrlRaw) : null;
         if (listingType === "video" && !vInfo?.valid) {
           throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें (उदा. https://youtu.be/... या https://www.facebook.com/watch/?v=...)।");
+        }
+        let image = "";
+        const imgFile = form.querySelector('[name="imageFile"]')?.files?.[0];
+        if (imgFile) {
+          const up = await uploadImageWithGuard(imgFile, { ...(db.settings.uploadCfg || {}), maxBytes: 5 * 1024 * 1024 }, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          image = up.url;
+        }
+        if (listingType === "photo" && !image) {
+          throw new Error("कृपया फोटो लिस्टिंग के लिए इमेज अपलोड करें।");
         }
         submitUserListing({
           listingType,
@@ -1936,11 +2127,78 @@ document.addEventListener("submit", async (e) => {
           description: fd.get("description"),
           videoUrl: listingType === "video" ? vInfo.normalizedUrl : "",
           videoType: listingType === "video" ? vInfo.provider : "",
+          image,
         });
         ui.createDraft = { title: "", description: "", videoUrl: "" };
-        toast("✅ लिस्टिंग सबमिट हुई! Admin Approval के बाद Home Page पर दिखाई देगी।");
+        toast("✅ लिस्टिंग सबमिट हुई! Admin Approval (Pending) के बाद सार्वजनिक होगी।");
         form.reset();
         navigate("create", { type: listingType });
+        break;
+      }
+      case "adm-save-appt": {
+        const saved = adminSaveAppointmentLetter({
+          id: String(fd.get("id") || "").trim(),
+          userId: String(fd.get("userId") || "").trim(),
+          designation: String(fd.get("designation") || "").trim(),
+          level: String(fd.get("level") || "District").trim(),
+          orgName: String(fd.get("orgName") || "").trim(),
+          issueDate: String(fd.get("issueDate") || "").trim(),
+          area: String(fd.get("area") || "").trim(),
+          authorizedBy: String(fd.get("authorizedBy") || "").trim(),
+          authorizedTitle: String(fd.get("authorizedTitle") || "").trim(),
+          status: String(fd.get("status") || "issued").trim(),
+          note: String(fd.get("note") || "").trim(),
+        });
+        setAdminMod("appointments");
+        toast(saved.status === "issued" ? `✅ नियुक्ति पत्र जारी (${saved.letterNo})!` : `✅ नियुक्ति पत्र सेव हुआ (${saved.letterNo})!`);
+        break;
+      }
+      case "adm-ula-search":
+        setAdminMod("userlistingapproval", {
+          tab: String(fd.get("tab") || "pending"),
+          kind: String(fd.get("kind") || "all"),
+          q: String(fd.get("q") || "").trim(),
+          page: "1",
+        });
+        break;
+      case "adm-mm-search":
+        setAdminMod("membershipmgmt", {
+          q: String(fd.get("q") || "").trim(),
+          state: String(fd.get("state") || ""),
+          mstatus: String(fd.get("mstatus") || ""),
+          mrole: String(fd.get("mrole") || ""),
+          page: "1",
+        });
+        break;
+      case "adm-save-full-member": {
+        const uidVal = String(fd.get("userId") || "");
+        const location = readLocationFromForm(form, "auloc");
+        let photo = form.querySelector('[name="removePhoto"]')?.checked ? "" : undefined;
+        const pf = form.querySelector('[name="photoFile"]')?.files?.[0];
+        if (pf) {
+          const up = await uploadImageWithGuard(pf, { ...(db.settings.uploadCfg || {}), maxBytes: 5 * 1024 * 1024 }, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
+          photo = up.url;
+        }
+        adminSaveFullMember(uidVal, {
+          name: fd.get("name"),
+          mobile: fd.get("mobile"),
+          gotra: fd.get("gotra"),
+          bloodGroup: fd.get("bloodGroup"),
+          bio: fd.get("bio"),
+          ...(photo !== undefined ? { photo } : {}),
+          memberStatus: fd.get("memberStatus") || undefined,
+          status: fd.get("status") || undefined,
+          role: fd.get("role") || undefined,
+          adminRole: form.querySelector('[name="adminRole"]') ? String(fd.get("adminRole") || "") : undefined,
+          officerDesignation: String(fd.get("officerDesignation") || "").trim(),
+          officerLevel: String(fd.get("officerLevel") || "District"),
+          officerArea: String(fd.get("officerArea") || "").trim(),
+          issueLetter: Boolean(form.querySelector('[name="issueLetter"]')?.checked),
+          officerMode: form.querySelector('[name="removeOfficer"]')?.checked ? "remove" : "",
+          location,
+        });
+        closeModal();
+        toast("✅ सदस्य विवरण, ID, फ़ोटो और पद अपडेट होकर सुरक्षित हुए!");
         break;
       }
       case "add-listing-comment": {
@@ -2290,6 +2548,15 @@ async function boot() {
   window.addEventListener("hashchange", () => {
     if (ui.skipNextPopState) return;
     if (!window.history.state?.beModal) applyHashRoute({ state: window.history.state, fromPop: false });
+  });
+
+  onStorageError((msg) => toast(`⚠️ ${msg}`, 5000));
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === "brahmin_ekta_db_v2") {
+      if (reloadFromLocalStorage()) {
+        renderApp();
+      }
+    }
   });
 
   // Gentle auto-rotation for home carousel (every 6s)

@@ -68,6 +68,31 @@ export function installButtonHtml(isInstalled) {
 }
 
 /**
+ * Prominent full-width pulsing INSTALL banner below Header & Logo.
+ * Automatically HIDES when the app is already installed on this device!
+ */
+export function installBannerHtml(isInstalled) {
+  const s = getDb().settings || {};
+  if (isInstalled || !s.installButtonEnabled) return "";
+  return `
+    <div class="be-install-banner" id="be-install-banner" role="region" aria-label="ब्राह्मण एकता ऐप इंस्टॉल करें">
+      <div class="be-install-banner__inner">
+        <div class="be-install-banner__info">
+          <span class="be-install-banner__badge">📲 FREE APP</span>
+          <div class="be-install-banner__txt">
+            <strong>INSTALL BRAHMIN EKTA APP</strong>
+            <small>तेज़, सुरक्षित मोबाइल ऐप अनुभव — होम स्क्रीन पर जोड़ें</small>
+          </div>
+        </div>
+        <button type="button" class="be-install-banner__cta" data-act="pwa-install" id="banner-install-btn">
+          ${icon("download", 17)} <span>INSTALL NOW</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/**
  * Clean User Panel Status Strip:
  * Technical Firebase / Local mode text is STRICTLY REMOVED from User Panel!
  * Only displays an offline notice when the device actually loses internet.
@@ -767,16 +792,42 @@ export function adminUserViewModalHtml(u) {
 export function adminUserEditModalHtml(u, actor) {
   const isSuper = actor?.adminRole === "super";
   const targetIsSuper = u.adminRole === "super";
+  const db = getDb();
+  const desigs = (db.designations || []).filter((d) => d.active !== false);
+  const off = (db.leaderApps || []).find((a) => a.userId === u.id && a.status === "approved");
+  const letter = (db.appointmentLetters || []).find((l) => l.userId === u.id);
+  const curPhoto = safeUrl(u.photo || "");
+
   return `
     <div class="be-modal-backdrop" data-act="close-modal">
-      <div class="be-modal" role="dialog" aria-modal="true" style="max-width:580px" data-stop-prop>
+      <div class="be-modal" role="dialog" aria-modal="true" style="max-width:620px" data-stop-prop>
         <div class="be-modal__head">
-          <h3>✏️ उपयोगकर्ता संपादित करें</h3>
+          <h3>🪪 सदस्य प्रबंधन — ${esc(u.name || "Member")}</h3>
           <button type="button" class="be-modal__close" data-act="close-modal">×</button>
         </div>
-        <form class="be-modal__form" data-form="adm-save-user">
-          <div class="be-modal__body">
+        <form class="be-modal__form" data-form="adm-save-full-member">
+          <div class="be-modal__body be-stack-sm">
             <input type="hidden" name="userId" value="${esc(u.id)}" />
+
+            <div class="be-card" style="background:#FFF8EB;border-color:rgba(212,175,55,.65);padding:10px 12px">
+              <div class="be-row-between" style="gap:10px;flex-wrap:wrap">
+                <div class="be-row" style="gap:10px">
+                  ${curPhoto ? `<img src="${esc(curPhoto)}" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid #D4AF37" />` : avatarHtml(u)}
+                  <div>
+                    <b style="font-size:13px;color:#4A0B13">ID Card: ${esc(u.memberNo || "अभी जारी नहीं")}</b><br/>
+                    <small class="be-hint">${u.memberNo ? "राज्य बदलने पर भी पुराना ID सुरक्षित रहता है।" : "Membership Approved करने पर राज्य-कोड ID स्वतः बनेगा।"}</small>
+                  </div>
+                </div>
+                ${u.memberNo ? `<button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="nav" data-screen="verify" data-code="${esc(u.memberNo)}">QR सत्यापन</button>` : ""}
+              </div>
+              <div class="be-field" style="margin-top:8px">
+                <label>Profile Photo Upload / Change</label>
+                <input name="photoFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="adm-mem-photo-prev" />
+                <div id="adm-mem-photo-prev" class="be-img-prev-slot"></div>
+                ${curPhoto ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px"><input type="checkbox" name="removePhoto" value="1" /> वर्तमान फ़ोटो हटाएँ</label>` : ""}
+              </div>
+            </div>
+
             <div class="be-grid-2">
               <div class="be-field"><label>पूरा नाम *</label><input name="name" value="${esc(u.name || "")}" required /></div>
               <div class="be-field"><label>मोबाइल नंबर (10 अंक) *</label><input name="mobile" type="tel" inputmode="numeric" maxlength="10" value="${esc(u.mobile || "")}" required /></div>
@@ -785,6 +836,14 @@ export function adminUserEditModalHtml(u, actor) {
                 <select name="bloodGroup">
                   <option value="">— चुनें —</option>
                   ${["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"].map((g) => `<option value="${g}" ${u.bloodGroup === g ? "selected" : ""}>${g}</option>`).join("")}
+                </select>
+              </div>
+              <div class="be-field"><label>Membership Status</label>
+                <select name="memberStatus">
+                  <option value="approved" ${u.memberStatus === "approved" ? "selected" : ""}>✅ Approved (Active ID Card)</option>
+                  <option value="pending" ${u.memberStatus === "pending" ? "selected" : ""}>⏳ Pending</option>
+                  <option value="rejected" ${u.memberStatus === "rejected" ? "selected" : ""}>⛔ Rejected</option>
+                  <option value="none" ${!u.memberStatus || u.memberStatus === "none" ? "selected" : ""}>None</option>
                 </select>
               </div>
               <div class="be-field"><label>खाता स्थिति</label>
@@ -816,13 +875,44 @@ export function adminUserEditModalHtml(u, actor) {
                   : ""
               }
             </div>
-            <div class="be-field"><label>संक्षिप्त परिचय</label><textarea name="bio" style="min-height:68px">${esc(u.bio || "")}</textarea></div>
+
+            <div class="be-card" style="background:#F8FAFC;border-color:rgba(15,118,110,.3);padding:10px 12px">
+              <div class="be-row-between" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">
+                <b style="font-size:13px;color:#0F766E">🏅 पदाधिकारी पद व नियुक्ति पत्र</b>
+                <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="adm-mm-letter" data-id="${esc(u.id)}">📜 ${letter ? "Letter Edit / PDF" : "Letter जारी करें"}</button>
+              </div>
+              <div class="be-grid-2">
+                <div class="be-field">
+                  <label>पदाधिकारी पद (Designation)</label>
+                  <input name="officerDesignation" list="be-mm-desigs" value="${esc(off?.designation || "")}" placeholder="खाली = पद नहीं / या नया पद लिखें" />
+                  <datalist id="be-mm-desigs">
+                    ${desigs.map((d) => `<option value="${esc(d.name || d.title || d)}"></option>`).join("")}
+                  </datalist>
+                </div>
+                <div class="be-field">
+                  <label>संगठनात्मक स्तर (Level)</label>
+                  <select name="officerLevel">
+                    ${["National", "State", "Division", "District", "Tehsil/Block", "City/Local"].map((lv) => `<option value="${lv}" ${(off?.level || "District") === lv ? "selected" : ""}>${lv}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+              <div class="be-field" style="margin-top:6px">
+                <label>आवंटित कार्यक्षेत्र</label>
+                <input name="officerArea" value="${esc(off?.area || "")}" placeholder="खाली रखने पर सदस्य का पता उपयोग होगा" />
+              </div>
+              <div class="be-row" style="margin-top:8px;gap:12px;flex-wrap:wrap">
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" name="issueLetter" value="1" /> नियुक्ति पत्र स्वतः जारी / अपडेट करें</label>
+                ${off ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#991B1B"><input type="checkbox" name="removeOfficer" value="1" /> पदाधिकारी पद हटाएँ</label>` : ""}
+              </div>
+            </div>
+
+            <div class="be-field"><label>संक्षिप्त परिचय</label><textarea name="bio" style="min-height:60px">${esc(u.bio || "")}</textarea></div>
             <b style="font-size:13px;color:#6B141E">📍 पता (All India)</b>
             ${locationPickerHtml({ prefix: "auloc", value: u.location || {}, required: false })}
           </div>
           <div class="be-modal__foot">
             <button type="button" class="be-btn be-btn--sm" data-act="close-modal">रद्द करें</button>
-            <button type="submit" class="be-btn be-btn--green be-btn--sm">सेव करें</button>
+            <button type="submit" class="be-btn be-btn--green be-btn--sm">💾 UPDATE / SAVE</button>
           </div>
         </form>
       </div>

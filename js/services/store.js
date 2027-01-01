@@ -44,7 +44,7 @@ import {
   SEED_MAIN_OFFICE,
   SEED_POLLS,
 } from "../data/seed.js";
-import { formatLocation } from "../data/india-locations.js";
+import { formatLocation, getStateByCode, getStateByName } from "../data/india-locations.js";
 import {
   isFirebaseConfigured,
   initFirebaseSpark,
@@ -132,14 +132,88 @@ export function subscribe(fn) {
 export function getDb() { return db; }
 export function getSession() { return session; }
 
+let _storageErrHandler = null;
+export function onStorageError(fn) { _storageErrHandler = typeof fn === "function" ? fn : null; }
+
 function readLocalStorage(key) {
   try { return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null; }
   catch { return null; }
 }
 
 function writeLocalStorage(key, val) {
-  try { if (typeof localStorage !== "undefined") localStorage.setItem(key, val); }
-  catch (e) { console.warn("LocalStorage quota warning:", e); }
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(key, val);
+    return true;
+  } catch (e) {
+    console.warn("LocalStorage quota warning:", e);
+    if (_storageErrHandler) {
+      _storageErrHandler("ब्राउज़र स्टोरेज भर गया है (Quota Full)! कृपया पुरानी बड़ी फ़ोटो हटाएँ या Firebase कनेक्ट करें।");
+    }
+    return false;
+  }
+}
+
+export function resolveStateCode(location) {
+  const raw = typeof location === "string" ? location : (location?.state || "");
+  const st = getStateByCode(raw) || getStateByName(raw);
+  return st?.code || "IND";
+}
+
+export function generateStateMemberNo(location) {
+  const code = resolveStateCode(location);
+  const prefix = `BE-${code}-`;
+  if (!db.stateMemberSeq || typeof db.stateMemberSeq !== "object") db.stateMemberSeq = {};
+  const existingNums = new Set();
+  let maxForCode = Number(db.stateMemberSeq[code] || 0);
+  for (const u of db.users || []) {
+    const no = String(u.memberNo || "").toUpperCase();
+    if (!no) continue;
+    existingNums.add(no);
+    if (no.startsWith(prefix)) {
+      const n = parseInt(no.slice(prefix.length), 10);
+      if (Number.isFinite(n) && n > maxForCode) maxForCode = n;
+    }
+  }
+  let seq = maxForCode + 1;
+  let candidate = `${prefix}${String(seq).padStart(4, "0")}`;
+  while (existingNums.has(candidate)) {
+    seq += 1;
+    candidate = `${prefix}${String(seq).padStart(4, "0")}`;
+  }
+  db.stateMemberSeq[code] = seq;
+  db.nextMemberSeq = Math.max(Number(db.nextMemberSeq || 1), (db.users || []).length + 1);
+  return candidate;
+}
+
+export function generateStateOfficerNo(location) {
+  const code = resolveStateCode(location);
+  const prefix = `BE-OFF-${code}-`;
+  const existing = new Set();
+  let maxNum = 0;
+  for (const a of db.leaderApps || []) {
+    const no = String(a.officerNo || "").toUpperCase();
+    if (no) existing.add(no);
+    if (no.startsWith(prefix)) {
+      const n = parseInt(no.slice(prefix.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  for (const l of db.appointmentLetters || []) {
+    const no = String(l.letterNo || "").toUpperCase();
+    if (no) existing.add(no);
+    if (no.startsWith(prefix)) {
+      const n = parseInt(no.slice(prefix.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let seq = Math.max(maxNum + 1, Number(db.nextOfficerSeq || 1));
+  let candidate = `${prefix}${String(seq).padStart(4, "0")}`;
+  while (existing.has(candidate)) {
+    seq += 1;
+    candidate = `${prefix}${String(seq).padStart(4, "0")}`;
+  }
+  db.nextOfficerSeq = seq + 1;
+  return candidate;
 }
 
 export function save() {
@@ -150,12 +224,16 @@ export function save() {
       writeLocalStorage(SESSION_KEY, JSON.stringify(safeSession));
       writeLocalStorage(STORAGE_KEY, JSON.stringify(db));
     } else {
-      writeLocalStorage(STORAGE_KEY, JSON.stringify(db));
+      const okDb = writeLocalStorage(STORAGE_KEY, JSON.stringify(db));
       writeLocalStorage(SESSION_KEY, JSON.stringify(session));
+      return okDb;
     }
   } catch (e) {
     console.warn("Save warning:", e);
+    if (_storageErrHandler) _storageErrHandler("डेटा सेव करने में त्रुटि आई। कृपया पुनः प्रयास करें।");
+    return false;
   }
+  return true;
 }
 
 export function estimateStorageUsage() {
@@ -185,8 +263,10 @@ async function buildInitialDb() {
   return {
     version: 5,
     nextMemberSeq: 1,
+    stateMemberSeq: {},
     nextOfficerSeq: 1,
     nextReportSeq: 1,
+    appointmentLetters: [],
     users: [],
     mobileIndex: {},
     orgProfile: structuredClone(SEED_ORG_PROFILE),
@@ -391,7 +471,7 @@ export async function setupFirstSuperAdmin({ name, mobile, pin, confirmPin, loca
     adminRole: "super",
     status: "active",
     isMember: true,
-    memberNo: `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}`,
+    memberNo: generateStateMemberNo(location),
     memberStatus: "approved",
     memberSince: new Date().toLocaleDateString("en-IN"),
     gotra: "",
@@ -481,19 +561,24 @@ export async function initStore() {
   if (!Array.isArray(db.menuItems)) db.menuItems = structuredClone(SEED_MENU_ITEMS);
   if (!db.mainOffice || typeof db.mainOffice !== "object") db.mainOffice = structuredClone(SEED_MAIN_OFFICE);
   if (!Array.isArray(db.polls)) db.polls = structuredClone(SEED_POLLS);
+  if (!db.stateMemberSeq || typeof db.stateMemberSeq !== "object") db.stateMemberSeq = {};
+  if (!Array.isArray(db.appointmentLetters)) db.appointmentLetters = [];
   if (didUiMigrate) save();
   // Ensure every approved leaderApp has a contiguous order integer
   const approvedApps = (db.leaderApps || []).filter((a) => a.status === "approved");
   if (approvedApps.some((a) => typeof a.order !== "number")) {
     approvedApps.forEach((a, i) => { a.order = i + 1; });
   }
-  // Ensure every listing has v4.1.2 defaults (likes, comments, sourceType, listingType)
-  for (const l of db.listings || []) {
+  // Ensure every listing has v4.1.3 defaults (likes, comments, sourceType, listingType, contiguous order)
+  const listingsArr = db.listings || [];
+  for (let i = 0; i < listingsArr.length; i++) {
+    const l = listingsArr[i];
     if (!Array.isArray(l.likes)) l.likes = [];
     if (!Array.isArray(l.comments)) l.comments = [];
     if (!l.listingType) l.listingType = l.videoUrl ? "video" : l.image ? "photo" : "text";
     if (!l.sourceType) l.sourceType = "admin";
     if (!l.aspectRatio) l.aspectRatio = "16:9";
+    if (typeof l.order !== "number" || Number.isNaN(l.order) || l.order <= 0) l.order = i + 1;
   }
   db.rolePerms = db.rolePerms || Object.fromEntries(
     Object.entries(ADMIN_ROLES).map(([k, v]) => [k, v.mods ? [...v.mods] : ["*"]])
@@ -552,6 +637,7 @@ export function sanitizeHistoryParams(params = {}) {
     "mode", "sourceType", "mq", "preselectUserId", "editOfficerId", "displayName",
     "editBannerId", "editPostId", "editListingId", "editCatId",
     "editAnnId", "editGalId", "editComId", "editDesigId", "editPollId",
+    "page", "mstatus", "mrole", "editApptId", "editMemberId",
   ];
   const out = {};
   for (const k of allow) {
@@ -728,7 +814,10 @@ export function hasAdminMod(u, modId) {
   if (!canAccessAdmin(u)) return false;
   if (u.adminRole === "super") return true;
   const list = db.rolePerms?.[u.adminRole] || ADMIN_ROLES[u.adminRole]?.mods || [];
-  return list.includes("*") || list.includes(modId);
+  if (list.includes("*") || list.includes(modId)) return true;
+  if (modId === "userlistingapproval") return list.includes("listing") || list.includes("moderation");
+  if (modId === "membershipmgmt") return list.includes("users") || list.includes("membership");
+  return false;
 }
 
 export function addAudit(action, target = "") {
@@ -933,7 +1022,7 @@ export async function registerUser({ mobile, name, gotra, bloodGroup, location, 
   const pHash = await hashPin(pin);
   const id = uid("usr");
   const autoApprove = Boolean(db.settings.membershipAutoApprove);
-  const memberNo = wantsJoin && autoApprove ? `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}` : "";
+  const memberNo = wantsJoin && autoApprove ? generateStateMemberNo(location) : "";
 
   const newUser = {
     id,
@@ -1106,7 +1195,7 @@ export function applyMembership() {
   if (db.settings.membershipAutoApprove) {
     u.isMember = true;
     u.memberStatus = "approved";
-    u.memberNo = u.memberNo || `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}`;
+    u.memberNo = u.memberNo || generateStateMemberNo(u.location);
     u.memberSince = new Date().toLocaleDateString("en-IN");
     if (u.role === "public") u.role = "member";
     addNotification("सदस्यता स्वीकृत 🎉", `आपकी निःशुल्क सदस्यता स्वीकृत! कार्ड संख्या: ${u.memberNo}`, `user:${u.id}`, "success");
@@ -1124,7 +1213,7 @@ export function adminUpdateMembership(userId, action) {
   if (action === "approve") {
     u.isMember = true;
     u.memberStatus = "approved";
-    u.memberNo = u.memberNo || `BE-IND-${String((db.nextMemberSeq = Math.max(db.nextMemberSeq || 1, db.users.length) ) && db.nextMemberSeq++).padStart(4, "0")}`;
+    u.memberNo = u.memberNo || generateStateMemberNo(u.location);
     u.memberSince = u.memberSince || new Date().toLocaleDateString("en-IN");
     if (u.role === "public") u.role = "member";
     patch = { isMember: true, memberStatus: "approved", memberNo: u.memberNo, memberSince: u.memberSince, role: u.role };
@@ -1207,7 +1296,7 @@ export function adminUpdateLeaderApp(appId, status, note = "") {
   app.adminNote = note;
   const appPatch = { status, adminNote: note };
   if (status === "approved") {
-    app.officerNo = app.officerNo || `BE-OFF-${(app.location?.state || "IN").slice(0, 2).toUpperCase()}-${String(db.nextOfficerSeq++).padStart(4, "0")}`;
+    app.officerNo = app.officerNo || generateStateOfficerNo(app.location);
     app.approvedAt = Date.now();
     appPatch.officerNo = app.officerNo;
     appPatch.approvedAt = app.approvedAt;
@@ -1460,6 +1549,16 @@ export function syncPublicSettings() {
 export function verifyByCode(code) {
   const q = String(code || "").trim().toUpperCase();
   if (!q) return null;
+  const al = (db.appointmentLetters || []).find((a) => (a.letterNo || "").toUpperCase() === q);
+  if (al) {
+    if (al.status === "revoked") {
+      return { valid: false, revoked: true, code: al.letterNo, name: al.userName, reason: al.revokeReason || "यह नियुक्ति पत्र निरस्त किया जा चुका है।" };
+    }
+    if (al.status === "issued") {
+      const u = userById(al.userId);
+      return { valid: true, type: "आधिकारिक नियुक्ति पत्र", code: al.letterNo, name: al.userName, designation: al.designation, area: al.area, since: al.issueDate || "", memberNo: u?.memberNo || "" };
+    }
+  }
   const la = db.leaderApps.find((a) => (a.officerNo || "").toUpperCase() === q && a.status === "approved");
   if (la) {
     const u = userById(la.userId);
@@ -1600,13 +1699,13 @@ export function exportUsersCsv() {
 // ============================================================================
 // v4.1.0 COMPLETE A-TO-Z ADMIN CRUD HELPERS (Single Source of Truth)
 // ============================================================================
-export function moveItemOrder(collName, id, dir = -1, orderKey = "order") {
+export function moveItemOrder(collName, id, dir = -1, orderKey = "order", neighborId = "") {
   const arr = db[collName];
   if (!Array.isArray(arr)) return;
   const sorted = [...arr].sort((a, b) => (a[orderKey] ?? 999) - (b[orderKey] ?? 999));
   const idx = sorted.findIndex((x) => x.id === id);
-  const swap = idx + dir;
-  if (idx < 0 || swap < 0 || swap >= sorted.length) return;
+  const swap = neighborId ? sorted.findIndex((x) => x.id === neighborId) : (idx + dir);
+  if (idx < 0 || swap < 0 || swap >= sorted.length || idx === swap) return;
   [sorted[idx], sorted[swap]] = [sorted[swap], sorted[idx]];
   sorted.forEach((item, i) => { item[orderKey] = i + 1; });
   db[collName] = sorted;
@@ -1691,7 +1790,7 @@ export async function adminCreateMember({
   const safeRole = ["public", "member", "officer"].includes(role) ? role : "member";
   const isApproved = Boolean(approveMember);
   const memberNo = isApproved
-    ? `BE-IND-${String((db.nextMemberSeq = Math.max(db.nextMemberSeq || 1, db.users.length + 1)) && db.nextMemberSeq++).padStart(4, "0")}`
+    ? generateStateMemberNo(location)
     : "";
 
   const newUser = {
@@ -1882,10 +1981,10 @@ export function addListing(data) {
   return item;
 }
 
-export function submitUserListing({ listingType = "text", title = "", description = "", videoUrl = "", videoType = "" }) {
+export function submitUserListing({ listingType = "text", title = "", description = "", videoUrl = "", videoType = "", image = "" }) {
   const u = currentUser();
   if (!u) throw new Error("लिस्टिंग जमा करने के लिए पहले लॉगिन करें।");
-  const safeType = listingType === "video" ? "video" : "text";
+  const safeType = listingType === "video" ? "video" : listingType === "photo" ? "photo" : "text";
   const cleanTitle = String(title || "").trim();
   const cleanDesc = String(description || "").trim();
   if (cleanTitle.length < 3) throw new Error("कृपया कम से कम 3 अक्षरों का स्पष्ट शीर्षक (Heading) लिखें।");
@@ -1893,6 +1992,7 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
     throw new Error("कृपया शीर्षक में केवल लिंक न डालें — स्पष्ट शीर्षक लिखें।");
   }
   if (!cleanDesc && safeType === "text") throw new Error("कृपया अपना संदेश / टेक्स्ट लिखें।");
+  if (safeType === "photo" && !image) throw new Error("कृपया फोटो लिस्टिंग के लिए इमेज अपलोड करें।");
   let finalVideoUrl = "";
   let finalVideoType = "";
   if (safeType === "video") {
@@ -1903,11 +2003,24 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
     finalVideoUrl = vInfo.normalizedUrl;
     finalVideoType = vInfo.provider || String(videoType || "");
   }
+  // Duplicate guard: prevent accidental double submission from rapid taps or resubmits
+  const dup = (db.listings || []).find(
+    (l) =>
+      l.sourceType === "user" &&
+      l.authorId === u.id &&
+      l.status === "pending" &&
+      String(l.title || "").trim().toLowerCase() === cleanTitle.toLowerCase() &&
+      String(l.videoUrl || "") === finalVideoUrl &&
+      l.listingType === safeType
+  );
+  if (dup) {
+    throw new Error("यह लिस्टिंग पहले से Admin Approval (Pending) कतार में जमा है — डुप्लिकेट नहीं बनाई गई।");
+  }
   const la = approvedLeaderApp(u);
   const item = {
     id: uid("lst"),
     title: cleanTitle,
-    category: safeType === "video" ? "वीडियो लिस्टिंग" : "सदस्य संदेश",
+    category: safeType === "video" ? "वीडियो लिस्टिंग" : safeType === "photo" ? "फ़ोटो लिस्टिंग" : "सदस्य संदेश",
     subcategory: "",
     description: cleanDesc,
     contact: "",
@@ -1915,7 +2028,7 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
     priceOrTag: la ? "पदाधिकारी" : "सदस्य",
     listingType: safeType,
     aspectRatio: "16:9",
-    image: "",
+    image: String(image || ""),
     videoUrl: finalVideoUrl,
     videoType: finalVideoType,
     docUrl: "",
@@ -2170,8 +2283,7 @@ export function adminAppointOfficer({ userId, designation, level = "District", b
     u.isMember = true;
     u.memberStatus = "approved";
     if (!u.memberNo) {
-      db.nextMemberSeq = Math.max(Number(db.nextMemberSeq || 1), db.users.length + 1);
-      u.memberNo = `BE-IND-${String(db.nextMemberSeq++).padStart(4, "0")}`;
+      u.memberNo = generateStateMemberNo(u.location);
     }
     u.memberSince = u.memberSince || new Date().toLocaleDateString("en-IN");
   }
@@ -2179,7 +2291,7 @@ export function adminAppointOfficer({ userId, designation, level = "District", b
   if (photo) u.photo = photo;
 
   let existing = (db.leaderApps || []).find((a) => a.userId === u.id);
-  const officerNo = existing?.officerNo || u.officerNo || `BE-OFF-${(u.location?.state || "IN").slice(0, 2).toUpperCase()}-${String(db.nextOfficerSeq++).padStart(4, "0")}`;
+  const officerNo = existing?.officerNo || u.officerNo || generateStateOfficerNo(u.location);
   u.officerNo = officerNo;
   const resolvedArea = String(area || formatLocation(u.location)).trim();
 
@@ -2454,3 +2566,451 @@ export function setCloudSessionUser(profile, view = "user") {
   session.view = view === "admin" && canAccessAdmin(profile) ? "admin" : "user";
   emit();
 }
+
+// ============================================================================
+// v4.1.3 — APPOINTMENT LETTERS FULL CRUD (Create / Edit / Issue / Revoke / Delete)
+// ============================================================================
+export function getAllAppointmentLetters() {
+  if (!Array.isArray(db.appointmentLetters)) db.appointmentLetters = [];
+  return [...db.appointmentLetters].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+}
+
+export function getAppointmentLetterForUser(userId) {
+  if (!userId) return null;
+  if (!Array.isArray(db.appointmentLetters)) db.appointmentLetters = [];
+  const letters = db.appointmentLetters
+    .filter((l) => l.userId === userId)
+    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+  const issued = letters.find((l) => l.status === "issued");
+  if (issued) return issued;
+  const latest = letters[0];
+  if (latest && latest.status === "revoked") return latest;
+  // Seamless fallback for officers approved via Officers / Leader Apps module
+  const la = (db.leaderApps || []).find((a) => a.userId === userId && a.status === "approved");
+  if (!la) return null;
+  return {
+    id: `virtual_${la.id}`,
+    isVirtual: true,
+    userId: la.userId,
+    userName: la.userName,
+    letterNo: la.officerNo,
+    designation: la.designation,
+    level: la.level || "District",
+    area: la.area || "",
+    orgName: db.orgProfile?.name || db.settings?.appName || "ब्राह्मण एकता",
+    issueDate: la.approvedAt ? new Date(la.approvedAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+    authorizedBy: "Brahmin Ekta",
+    authorizedTitle: "राष्ट्रीय अध्यक्ष / महामंत्री",
+    sealText: "OFFICIAL SEAL",
+    note: "",
+    status: "issued",
+    leaderAppId: la.id,
+  };
+}
+
+export function adminSaveAppointmentLetter(data = {}) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin नियुक्ति पत्र बना या संपादित कर सकते हैं।");
+  if (!Array.isArray(db.appointmentLetters)) db.appointmentLetters = [];
+
+  const user = userById(data.userId);
+  if (!user && !data.id) throw new Error("कृपया पहले किसी पंजीकृत सदस्य का चयन करें।");
+
+  const cleanDesig = String(data.designation || "").trim();
+  if (!cleanDesig) throw new Error("कृपया पदनाम (Designation) दर्ज करें।");
+
+  let existing = data.id ? db.appointmentLetters.find((x) => x.id === data.id) : null;
+  const targetUser = user || (existing ? userById(existing.userId) : null);
+  const issueDate = String(data.issueDate || new Date().toISOString().slice(0, 10)).trim();
+  const orgName = String(data.orgName || db.orgProfile?.name || db.settings?.appName || "ब्राह्मण एकता").trim();
+  const area = String(data.area || (targetUser ? formatLocation(targetUser.location) : "")).trim();
+  const authorizedBy = String(data.authorizedBy || "Brahmin Ekta").trim();
+  const authorizedTitle = String(data.authorizedTitle || "राष्ट्रीय अध्यक्ष / महामंत्री").trim();
+  const note = String(data.note || "").trim();
+  const level = String(data.level || "District").trim();
+  const wantStatus = ["draft", "issued", "revoked"].includes(data.status) ? data.status : (existing?.status || "issued");
+
+  if (existing) {
+    Object.assign(existing, {
+      userName: targetUser?.name || existing.userName,
+      mobile: targetUser?.mobile || existing.mobile || "",
+      designation: cleanDesig,
+      level,
+      orgName,
+      area,
+      issueDate,
+      authorizedBy,
+      authorizedTitle,
+      note,
+      status: wantStatus,
+      updatedAt: Date.now(),
+    });
+  } else {
+    const letterNo = String(data.letterNo || "").trim().toUpperCase() || targetUser?.officerNo || generateStateOfficerNo(targetUser?.location);
+    existing = {
+      id: uid("appt"),
+      userId: targetUser.id,
+      userName: targetUser.name,
+      mobile: targetUser.mobile || "",
+      memberNo: targetUser.memberNo || "",
+      letterNo,
+      designation: cleanDesig,
+      level,
+      orgName,
+      area,
+      issueDate,
+      authorizedBy,
+      authorizedTitle,
+      sealText: "OFFICIAL SEAL",
+      note,
+      status: wantStatus,
+      revokeReason: "",
+      createdBy: actor?.name || "Admin",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      issuedAt: wantStatus === "issued" ? Date.now() : 0,
+    };
+    db.appointmentLetters.unshift(existing);
+  }
+
+  // Sync officer status & leaderApp record when issued so Profile + ID Card + Verify all match!
+  if (existing.status === "issued" && targetUser) {
+    if (!targetUser.isMember || targetUser.memberStatus !== "approved") {
+      targetUser.isMember = true;
+      targetUser.memberStatus = "approved";
+      targetUser.memberNo = targetUser.memberNo || generateStateMemberNo(targetUser.location);
+      targetUser.memberSince = targetUser.memberSince || new Date().toLocaleDateString("en-IN");
+    }
+    if (targetUser.role !== "admin") targetUser.role = "officer";
+    targetUser.officerNo = existing.letterNo;
+    existing.memberNo = targetUser.memberNo || "";
+    existing.issuedAt = existing.issuedAt || Date.now();
+    existing.revokeReason = "";
+
+    let la = (db.leaderApps || []).find((a) => a.userId === targetUser.id);
+    if (la) {
+      la.status = "approved";
+      la.designation = cleanDesig;
+      la.level = level;
+      la.area = area;
+      la.officerNo = existing.letterNo;
+      la.userName = targetUser.name;
+      la.mobile = targetUser.mobile;
+      la.approvedAt = la.approvedAt || Date.now();
+    } else {
+      db.leaderApps.unshift({
+        id: uid("lapp"),
+        userId: targetUser.id,
+        userName: targetUser.name,
+        mobile: targetUser.mobile,
+        designation: cleanDesig,
+        level,
+        location: targetUser.location || {},
+        area,
+        bio: note || `${orgName} नियुक्त पदाधिकारी`,
+        photo: targetUser.photo || "",
+        status: "approved",
+        officerNo: existing.letterNo,
+        order: (db.leaderApps || []).filter((a) => a.status === "approved").length + 1,
+        adminNote: "Appointment Letter Module से जारी",
+        createdAt: Date.now(),
+        approvedAt: Date.now(),
+      });
+    }
+    addNotification("नियुक्ति पत्र जारी 📜", `बधाई ${targetUser.name}! आपको ${cleanDesig} (${existing.letterNo}) का आधिकारिक नियुक्ति पत्र जारी किया गया है। इसे अपने Profile में देखें व PDF डाउनलोड करें।`, `user:${targetUser.id}`, "success");
+  }
+
+  if (isCloudMode()) runCloud(fbPutDoc("appointmentLetters", existing.id, existing));
+  addAudit(existing.status === "issued" ? "नियुक्ति पत्र जारी किया" : "नियुक्ति पत्र सेव किया", `${existing.userName} (${existing.letterNo})`);
+  emit();
+  return existing;
+}
+
+export function adminIssueAppointmentLetter(id) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("अनुमति नहीं है।");
+  const item = (db.appointmentLetters || []).find((x) => x.id === id);
+  if (!item) throw new Error("नियुक्ति पत्र नहीं मिला।");
+  return adminSaveAppointmentLetter({ ...item, id: item.id, status: "issued" });
+}
+
+export function adminRevokeAppointmentLetter(id, reason = "") {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("अनुमति नहीं है।");
+  const item = (db.appointmentLetters || []).find((x) => x.id === id);
+  if (!item) throw new Error("नियुक्ति पत्र नहीं मिला।");
+  item.status = "revoked";
+  item.revokeReason = String(reason || "प्रशासक द्वारा निरस्त").trim();
+  item.revokedAt = Date.now();
+  item.updatedAt = Date.now();
+  const u = userById(item.userId);
+  if (u && u.role === "officer") u.role = "member";
+  const la = (db.leaderApps || []).find((a) => a.userId === item.userId && a.officerNo === item.letterNo);
+  if (la) la.status = "revoked";
+  if (u) {
+    addNotification("नियुक्ति पत्र निरस्त", `आपका नियुक्ति पत्र (${item.letterNo} · ${item.designation}) निरस्त कर दिया गया है। कारण: ${item.revokeReason}`, `user:${u.id}`, "warning");
+  }
+  if (isCloudMode()) runCloud(fbPatchDoc("appointmentLetters", id, { status: "revoked", revokeReason: item.revokeReason, revokedAt: item.revokedAt }));
+  addAudit("नियुक्ति पत्र निरस्त किया", `${item.userName} (${item.letterNo})`);
+  emit();
+  return item;
+}
+
+export function adminDeleteAppointmentLetter(id) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("अनुमति नहीं है।");
+  db.appointmentLetters = (db.appointmentLetters || []).filter((x) => x.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("appointmentLetters", id));
+  addAudit("नियुक्ति पत्र हटाया", id);
+  emit();
+}
+
+// ============================================================================
+// v4.1.3 — SAFE REFRESH / CROSS-TAB SYNC (NEVER DELETES OR OVERWRITES DATA!)
+// ============================================================================
+export function reloadFromLocalStorage() {
+  if (isCloudMode()) return false;
+  try {
+    const raw = readLocalStorage(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.users)) return false;
+    db = parsed;
+    if (!db.stateMemberSeq || typeof db.stateMemberSeq !== "object") db.stateMemberSeq = {};
+    if (!Array.isArray(db.appointmentLetters)) db.appointmentLetters = [];
+    if (!Array.isArray(db.listings)) db.listings = [];
+    if (!Array.isArray(db.leaderApps)) db.leaderApps = [];
+    emit(false);
+    return true;
+  } catch (e) {
+    console.warn("reloadFromLocalStorage failed:", e);
+    return false;
+  }
+}
+
+export async function refreshDataFromSource() {
+  const now = Date.now();
+  if (isCloudMode()) {
+    try {
+      if (!cloudStatus.online) {
+        return { ok: false, mode: "cloud", refreshedAt: now, error: "इंटरनेट कनेक्शन बंद है। ऑनलाइन होने पर पुनः Refresh करें।" };
+      }
+      bindCloudSubscriptions();
+      cloudStatus.lastSyncAt = now;
+      emit(false);
+      return {
+        ok: true,
+        mode: "cloud",
+        refreshedAt: now,
+        counts: {
+          users: (db.users || []).length,
+          listings: (db.listings || []).length,
+          pendingListings: (db.listings || []).filter((l) => l.status === "pending").length,
+          officers: (db.leaderApps || []).filter((a) => a.status === "approved").length,
+          letters: (db.appointmentLetters || []).filter((l) => l.status === "issued").length,
+        },
+        message: "✅ Firebase सर्वर से नवीनतम डेटा सिंक हो गया!",
+      };
+    } catch (err) {
+      return { ok: false, mode: "cloud", refreshedAt: now, error: err?.message || "Firebase डेटा Fetch करने में त्रुटि आई।" };
+    }
+  }
+  try {
+    const reloaded = reloadFromLocalStorage();
+    cloudStatus.lastSyncAt = now;
+    const counts = {
+      users: (db.users || []).length,
+      listings: (db.listings || []).length,
+      pendingListings: (db.listings || []).filter((l) => l.status === "pending").length,
+      officers: (db.leaderApps || []).filter((a) => a.status === "approved").length,
+      letters: (db.appointmentLetters || []).filter((l) => l.status === "issued").length,
+    };
+    return {
+      ok: true,
+      mode: "local",
+      reloaded,
+      refreshedAt: now,
+      counts,
+      message: `✅ डेटा अपडेट हुआ: ${counts.users} सदस्य · ${counts.pendingListings} लंबित लिस्टिंग · ${counts.officers} पदाधिकारी · ${counts.letters} नियुक्ति पत्र (Local Mode — Cross-Device Sync के लिए Firebase कॉन्फ़िग आवश्यक)`,
+    };
+  } catch (err) {
+    return { ok: false, mode: "local", refreshedAt: now, error: err?.message || "डेटा रीफ़्रेश करने में त्रुटि आई।" };
+  }
+}
+
+// ============================================================================
+// v4.1.3 — UNIFIED MEMBERSHIP MANAGEMENT (Profile + Photo + ID + Officer + Letter)
+// ============================================================================
+export function adminSaveFullMember(userId, patch = {}) {
+  const actor = currentUser();
+  if (!hasAdminMod(actor, "users") && !hasAdminMod(actor, "membership")) {
+    throw new Error("आपको सदस्य विवरण अपडेट करने की अनुमति नहीं है।");
+  }
+  const target = userById(userId);
+  if (!target) throw new Error("सदस्य नहीं मिला।");
+  if (target.adminRole === "super" && actor.adminRole !== "super") {
+    throw new Error("केवल Super Admin ही Super Admin खाते को संपादित कर सकते हैं।");
+  }
+
+  // 1. Core profile fields
+  if (patch.name !== undefined && String(patch.name).trim()) target.name = String(patch.name).trim();
+  if (patch.mobile !== undefined && String(patch.mobile).trim()) {
+    const cm = cleanMobile(patch.mobile);
+    if (!isValidMobile(cm)) throw new Error("कृपया वैध 10 अंकों का मोबाइल नंबर दर्ज करें।");
+    if (db.users.some((x) => x.id !== target.id && x.mobile === cm)) {
+      throw new Error("यह मोबाइल नंबर पहले से किसी अन्य सदस्य के खाते में दर्ज है।");
+    }
+    target.mobile = cm;
+  }
+  if (patch.gotra !== undefined) target.gotra = String(patch.gotra).trim();
+  if (patch.bloodGroup !== undefined) target.bloodGroup = String(patch.bloodGroup).trim();
+  if (patch.bio !== undefined) target.bio = String(patch.bio).trim();
+  if (patch.photo !== undefined) target.photo = String(patch.photo || "");
+  if (patch.location && typeof patch.location === "object") {
+    target.location = { ...(target.location || {}), ...patch.location };
+  }
+
+  // 2. Membership status & State-wise Unique ID (NEVER overwrites existing memberNo!)
+  if (patch.memberStatus && ["approved", "pending", "rejected", "none"].includes(patch.memberStatus)) {
+    target.memberStatus = patch.memberStatus;
+    if (patch.memberStatus === "approved") {
+      target.isMember = true;
+      target.memberNo = target.memberNo || generateStateMemberNo(target.location);
+      target.memberSince = target.memberSince || new Date().toLocaleDateString("en-IN");
+      if (target.role === "public") target.role = "member";
+    } else if (patch.memberStatus === "rejected" || patch.memberStatus === "none") {
+      target.isMember = false;
+    }
+  }
+
+  // 3. Account status & role (protect Super Admin from self-lockout/demotion)
+  if (patch.status && ["active", "inactive", "suspended"].includes(patch.status) && (target.adminRole !== "super" || patch.status === "active")) {
+    target.status = patch.status;
+  }
+  if (patch.role && ["public", "member", "officer", "admin"].includes(patch.role) && target.adminRole !== "super") {
+    target.role = patch.role;
+  }
+  if (patch.adminRole !== undefined && target.adminRole !== "super" && actor.adminRole === "super") {
+    target.adminRole = String(patch.adminRole || "");
+  }
+
+  // 4. Officer Designation + Linked Appointment Letter record
+  const desig = String(patch.officerDesignation || "").trim();
+  if (patch.officerMode === "remove") {
+    if (target.role === "officer") target.role = "member";
+    for (const a of db.leaderApps || []) {
+      if (a.userId === target.id && a.status === "approved") a.status = "revoked";
+    }
+    for (const al of db.appointmentLetters || []) {
+      if (al.userId === target.id && al.status === "issued") {
+        al.status = "revoked";
+        al.revokeReason = "Membership Management से पद हटाया गया";
+        al.revokedAt = Date.now();
+      }
+    }
+  } else if (desig) {
+    // Ensure approved membership before assigning officer designation
+    if (!target.isMember || target.memberStatus !== "approved") {
+      target.isMember = true;
+      target.memberStatus = "approved";
+      target.memberNo = target.memberNo || generateStateMemberNo(target.location);
+      target.memberSince = target.memberSince || new Date().toLocaleDateString("en-IN");
+    }
+    if (target.role !== "admin") target.role = "officer";
+    const level = String(patch.officerLevel || "District").trim();
+    const area = String(patch.officerArea || formatLocation(target.location)).trim();
+    let la = (db.leaderApps || []).find((a) => a.userId === target.id);
+    const officerNo = la?.officerNo || target.officerNo || generateStateOfficerNo(target.location);
+    target.officerNo = officerNo;
+    if (la) {
+      la.userName = target.name;
+      la.mobile = target.mobile;
+      la.designation = desig;
+      la.level = level;
+      la.area = area;
+      la.photo = target.photo || la.photo || "";
+      la.location = target.location || la.location || {};
+      la.status = "approved";
+      la.officerNo = officerNo;
+      la.approvedAt = la.approvedAt || Date.now();
+    } else {
+      db.leaderApps.unshift({
+        id: uid("lapp"),
+        userId: target.id,
+        userName: target.name,
+        mobile: target.mobile,
+        designation: desig,
+        level,
+        location: target.location || {},
+        area,
+        bio: target.bio || "",
+        photo: target.photo || "",
+        status: "approved",
+        officerNo,
+        order: (db.leaderApps || []).filter((a) => a.status === "approved").length + 1,
+        adminNote: "Membership Management से नियुक्त",
+        createdAt: Date.now(),
+        approvedAt: Date.now(),
+      });
+    }
+    // Sync linked appointment letter if one already exists OR if checkbox requested auto-issue
+    if (!Array.isArray(db.appointmentLetters)) db.appointmentLetters = [];
+    const linked = db.appointmentLetters.find((x) => x.userId === target.id);
+    if (linked) {
+      linked.userName = target.name;
+      linked.mobile = target.mobile;
+      linked.memberNo = target.memberNo || "";
+      linked.designation = desig;
+      linked.level = level;
+      linked.area = area;
+      linked.updatedAt = Date.now();
+      if (patch.issueLetter && linked.status !== "issued") {
+        linked.status = "issued";
+        linked.issuedAt = Date.now();
+      }
+    } else if (patch.issueLetter) {
+      db.appointmentLetters.unshift({
+        id: uid("appt"),
+        userId: target.id,
+        userName: target.name,
+        mobile: target.mobile || "",
+        memberNo: target.memberNo || "",
+        letterNo: officerNo,
+        designation: desig,
+        level,
+        orgName: db.orgProfile?.name || db.settings?.appName || "ब्राह्मण एकता",
+        area,
+        issueDate: new Date().toISOString().slice(0, 10),
+        authorizedBy: "Brahmin Ekta",
+        authorizedTitle: "राष्ट्रीय अध्यक्ष / महामंत्री",
+        sealText: "OFFICIAL SEAL",
+        note: "",
+        status: "issued",
+        revokeReason: "",
+        createdBy: actor?.name || "Admin",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        issuedAt: Date.now(),
+      });
+    }
+  }
+
+  // Sync userName/mobile into existing leaderApps & appointmentLetters even when not changing designation
+  for (const a of db.leaderApps || []) {
+    if (a.userId === target.id) { a.userName = target.name; a.mobile = target.mobile; if (target.photo) a.photo = target.photo; }
+  }
+  for (const al of db.appointmentLetters || []) {
+    if (al.userId === target.id) { al.userName = target.name; al.mobile = target.mobile; al.memberNo = target.memberNo || ""; }
+  }
+
+  if (isCloudMode()) runCloud(fbPatchDoc("users", target.id, {
+    name: target.name, mobile: target.mobile, gotra: target.gotra, bloodGroup: target.bloodGroup,
+    bio: target.bio, photo: target.photo, location: target.location, memberStatus: target.memberStatus,
+    isMember: target.isMember, memberNo: target.memberNo, memberSince: target.memberSince,
+    status: target.status, role: target.role, officerNo: target.officerNo || "",
+  }));
+  addAudit("सदस्यता विवरण अपडेट (Unified)", `${target.name} (${target.memberNo || target.mobile})`);
+  emit();
+  return target;
+}
+

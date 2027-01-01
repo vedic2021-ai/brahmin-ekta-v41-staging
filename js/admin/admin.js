@@ -25,17 +25,28 @@ import {
   modDesign,
   modMainOffice,
   modListingV2,
+  modUserListingApproval,
+  modMembershipMgmt,
   modOfficersV2,
+  modAppointmentLetters,
   modPolls,
   modContact,
   modMoreModules,
 } from "./v412-modules.js";
 
+const MAIN_THREE_PILLARS = [
+  ["listing", "🛡️", "ADMIN LISTING", "Main Office, Organization, Admin/Photo/LIVE Listings", "linear-gradient(135deg,#6B141E,#9A3412)"],
+  ["userlistingapproval", "⏳", "USER LISTING APPROVAL", "केवल Users की Listings — Search, Filter, Approve/Reject", "linear-gradient(135deg,#C24E06,#E86A17)"],
+  ["membershipmgmt", "🪪", "MEMBERSHIP MANAGEMENT", "सभी Members एक जगह — Photo, ID Card, पद व नियुक्ति पत्र", "linear-gradient(135deg,#147A46,#0F766E)"],
+];
+
 const PRIMARY_ADMIN_MODS = [
-  ["design", "🎨", "Header, Branding & Design", "लोगो, नाम, बैनर, टिकर व सेक्शन", "#6B141E"],
+  ["listing", "🛡️", "ADMIN LISTING", "Main Office, Org & LIVE Listings", "#6B141E"],
+  ["userlistingapproval", "⏳", "USER LISTING APPROVAL", "केवल User Pending / Approved", "#C24E06"],
+  ["membershipmgmt", "🪪", "MEMBERSHIP MANAGEMENT", "सभी Members, ID, Photo व पद", "#147A46"],
+  ["design", "🎨", "Header, Branding & Design", "लोगो, नाम, बैनर, टिकर व सेक्शन", "#4A0B13"],
   ["mainoffice", "🏢", "Main Office Listing", "शीर्ष मुख्य कार्यालय संदेश", "#9A3412"],
-  ["listing", "📋", "Listing Management", "Text, Video, Photo व स्वीकृति", "#C24E06"],
-  ["users", "👥", "Members Management", "सदस्य सूची, खोज, जोड़ें व पद", "#147A46"],
+  ["appointments", "📜", "Appointment Letters", "नियुक्ति पत्र Create/Edit/Issue/Revoke", "#7C2D12"],
   ["officers", "🏅", "पदाधिकारी Management", "नियुक्ति, फ़ोटो व क्रम ▲/▼", "#A16207"],
   ["polls", "🗳️", "Election / Poll Management", "असीमित उम्मीदवार, समय व परिणाम", "#5B21B6"],
   ["gallery", "🖼️", "Gallery / Media", "ON/OFF नियंत्रण (डेटा सुरक्षित)", "#0F766E"],
@@ -66,7 +77,9 @@ function modCount(id) {
     case "membership": return db.users.filter((u) => u.memberStatus === "pending").length;
     case "leaders": return db.leaderApps.filter((a) => a.status === "pending").length;
     case "leaderreq": return db.leaderRequests.filter((r) => r.status === "open").length;
-    case "listing": return (db.listings || []).filter((l) => l.status === "pending").length;
+    case "userlistingapproval": return (db.listings || []).filter((l) => l.sourceType === "user" && l.status === "pending").length;
+    case "listing": return (db.listings || []).filter((l) => l.sourceType !== "user").length;
+    case "membershipmgmt": return (db.users || []).length;
     case "problems": return db.reports.filter((r) => r.status === "pending").length;
     case "moderation": return db.posts.filter((p) => p.status === "pending" || (p.reports || []).length > 0).length;
     case "security": return db.pinRequests.filter((r) => r.status === "pending").length;
@@ -96,14 +109,17 @@ export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, 
   return `
     <div class="be-admin-shell be-admin-shell--clean" data-admin-mod="${esc(current)}">
       <div class="be-admin-slimbar" style="grid-column:1/-1">
-        <div class="be-row" style="gap:8px;flex-wrap:nowrap;min-width:0;width:100%">
-          <button type="button" class="be-btn be-btn--maroon be-btn--sm be-admin-menu-toggle" data-act="toggle-admin-drawer" aria-label="मेनू खोलें">
-            ${icon("menu", 15)} <span>मेनू</span>
-          </button>
-          <div class="be-admin-slimbar__crumb">
-            <b>${esc(activeMeta.hi)}</b>
-            <small>${esc(u?.name || "Admin")} · ${esc(ADMIN_ROLES[u?.adminRole]?.label || u?.adminRole || "Admin")}</small>
+        <div class="be-row-between" style="gap:8px;flex-wrap:nowrap;min-width:0;width:100%">
+          <div class="be-row" style="gap:8px;flex-wrap:nowrap;min-width:0;flex:1">
+            <button type="button" class="be-btn be-btn--maroon be-btn--sm be-admin-menu-toggle" data-act="toggle-admin-drawer" aria-label="मेनू खोलें">
+              ${icon("menu", 15)} <span>मेनू</span>
+            </button>
+            <div class="be-admin-slimbar__crumb">
+              <b>${esc(activeMeta.hi)}</b>
+              <small>${esc(u?.name || "Admin")} · ${esc(ADMIN_ROLES[u?.adminRole]?.label || u?.adminRole || "Admin")}</small>
+            </div>
           </div>
+          <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-refresh-data" id="adm-slimbar-refresh" title="नवीनतम डेटा Fetch करें" style="flex-shrink:0">🔄 Refresh</button>
         </div>
       </div>
 
@@ -153,11 +169,14 @@ export function renderAdminPanel({ activeMod = "dashboard", drawerOpen = false, 
 function renderAdminModule(mod, params) {
   const db = getDb();
   switch (mod) {
-    case "dashboard": return modDashboard(db);
+    case "dashboard": return modDashboard(db, params);
     case "design": return modDesign(db, params);
     case "mainoffice": return modMainOffice(db, params);
     case "listing": return modListingV2(db, params);
+    case "userlistingapproval": return modUserListingApproval(db, params);
+    case "membershipmgmt": return modMembershipMgmt(db, params);
     case "officers": return modOfficersV2(db, params);
+    case "appointments": return modAppointmentLetters(db, params);
     case "polls": return modPolls(db, params);
     case "contact": return modContact(db, params);
     case "more": return modMoreModules();
@@ -191,35 +210,45 @@ function renderAdminModule(mod, params) {
     case "settings": return modSettings(db);
     case "audit": return modAudit(db);
     case "backup": return modBackup(db);
-    default: return modDashboard(db);
+    default: return modDashboard(db, params);
   }
 }
 
 // ============================================================================
-// A. COMPACT, PREMIUM DASHBOARD (8 Clear Main Buttons!)
+// A. CLEAN 3-PILLAR DASHBOARD (ADMIN LISTING | USER APPROVAL | MEMBERSHIP)
 // ============================================================================
 function modDashboard(db) {
   const u = currentUser();
-  const pendingListings = (db.listings || []).filter((l) => l.status === "pending").length;
+  const adminListingsCount = (db.listings || []).filter((l) => l.sourceType !== "user").length;
+  const pendingUserListings = (db.listings || []).filter((l) => l.sourceType === "user" && l.status === "pending").length;
   const activeOfficers = (db.leaderApps || []).filter((a) => a.status === "approved").length;
-  const activePolls = (db.polls || []).filter((p) => p.status === "active").length;
-  const primaryTiles = PRIMARY_ADMIN_MODS.filter(([id]) => hasAdminMod(u, id));
+  const pillarIds = new Set(MAIN_THREE_PILLARS.map(([id]) => id));
+  const otherTiles = PRIMARY_ADMIN_MODS.filter(([id]) => !pillarIds.has(id) && hasAdminMod(u, id));
   const cs = getCloudStatus();
+  const lastSyncTxt = cs.lastSyncAt ? new Date(cs.lastSyncAt).toLocaleTimeString("en-IN") : "अभी नहीं";
 
   const summary = [
-    ["सदस्य", db.users.length, "#6B141E", "users"],
+    ["Admin लिस्टिंग", adminListingsCount, "#6B141E", "listing"],
+    ["लंबित User Approval", pendingUserListings, "#C24E06", "userlistingapproval"],
+    ["कुल सदस्य", db.users.length, "#147A46", "membershipmgmt"],
     ["पदाधिकारी", activeOfficers, "#B8860B", "officers"],
-    ["लंबित लिस्टिंग", pendingListings, "#C24E06", "listing"],
-    ["सक्रिय पोल", activePolls, "#5B21B6", "polls"],
   ];
 
   return `
     <div class="be-stack be-stack--tight">
-      <div class="be-row-between">
-        <h2 style="font-size:17px;color:#4A0B13;margin:0">डैशबोर्ड</h2>
-        <span class="be-chip ${cs.mode === "cloud" ? "be-chip--green" : "be-chip--saffron"}">
-          ${cs.mode === "cloud" ? "Firebase LIVE" : "Local Mode"}
-        </span>
+      <div class="be-row-between" style="flex-wrap:wrap;gap:8px">
+        <div class="be-row" style="gap:8px">
+          <h2 style="font-size:17px;color:#4A0B13;margin:0">डैशबोर्ड</h2>
+          <span class="be-chip ${cs.mode === "cloud" ? "be-chip--green" : "be-chip--saffron"}">
+            ${cs.mode === "cloud" ? "Firebase LIVE" : "Local Mode"}
+          </span>
+        </div>
+        <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="adm-refresh-data" id="adm-dash-refresh">
+          🔄 REFRESH / UPDATE DATA
+        </button>
+      </div>
+      <div class="be-hint" id="adm-refresh-status" style="margin:-4px 0 2px">
+        अंतिम अपडेट: <b>${esc(lastSyncTxt)}</b> · ${cs.mode === "cloud" ? "Firebase सर्वर से जुड़ा है।" : "Local Mode (दूसरे डिवाइस की Listings/Registrations के लिए Firebase कॉन्फ़िग आवश्यक)"}
       </div>
 
       <div class="be-kpi-strip">
@@ -234,8 +263,33 @@ function modDashboard(db) {
           .join("")}
       </div>
 
+      <div class="be-adm-pillars">
+        ${MAIN_THREE_PILLARS.filter(([id]) => hasAdminMod(u, id))
+          .map(([mod, emoji, title, sub, bg], i) => {
+            const cnt = mod === "userlistingapproval" ? pendingUserListings : mod === "listing" ? adminListingsCount : db.users.length;
+            const badgeLbl = mod === "userlistingapproval" ? `${cnt} लंबित` : mod === "listing" ? `${cnt} Admin` : `${cnt} सदस्य`;
+            return `
+          <button type="button" class="be-adm-pillar" data-act="admin-mod" data-mod="${mod}" style="background:${bg}">
+            <div class="be-adm-pillar__top">
+              <span class="be-adm-pillar__num">${i + 1}</span>
+              <span class="be-adm-pillar__badge">${esc(badgeLbl)}</span>
+            </div>
+            <div class="be-adm-pillar__body">
+              <span class="be-adm-pillar__ic">${emoji}</span>
+              <div>
+                <b>${esc(title)}</b>
+                <small>${esc(sub)}</small>
+              </div>
+            </div>
+            <span class="be-adm-pillar__go">खोलें / Manage करें ›</span>
+          </button>`;
+          })
+          .join("")}
+      </div>
+
+      <h3 style="font-size:13.5px;color:#6B141E;margin:6px 0 0">अन्य मुख्य नियंत्रण</h3>
       <div class="be-adm-grid8">
-        ${primaryTiles
+        ${otherTiles
           .map(([mod, emoji, title, sub, bg]) => {
             const cnt = modCount(mod);
             return `
@@ -329,7 +383,7 @@ function modUsers(db, params = {}) {
             <div class="be-field"><label>अस्थायी लॉगिन PIN (4–6 अंक, मजबूत) *</label><input name="pin" type="password" inputmode="numeric" minlength="4" maxlength="6" required placeholder="कमजोर PIN जैसे 1234 अस्वीकृत" /></div>
             <div class="be-field"><label>PIN पुष्टि *</label><input name="confirmPin" type="password" inputmode="numeric" minlength="4" maxlength="6" required placeholder="वही PIN दोबारा दर्ज करें" /></div>
           </div>
-          <label class="be-row" style="font-size:13px"><input type="checkbox" name="approveMember" checked style="width:18px;height:18px" /> तुरंत निःशुल्क सदस्यता स्वीकृत कर डिजिटल QR सदस्य संख्या (BE-IND-XXXX) जारी करें</label>
+          <label class="be-row" style="font-size:13px"><input type="checkbox" name="approveMember" checked style="width:18px;height:18px" /> तुरंत निःशुल्क सदस्यता स्वीकृत कर राज्य-कोड डिजिटल QR सदस्य संख्या (BE-UP-XXXX / BE-OD-XXXX) जारी करें</label>
           <div class="be-row">
             <button type="submit" class="be-btn be-btn--primary be-btn--sm">+ नया सदस्य जोड़ें व सेव करें</button>
             <span class="be-hint">PIN केवल PBKDF2-SHA256 हैश के रूप में सहेजा जाएगा।</span>
@@ -469,6 +523,9 @@ function modIdCards(db) {
   return `
     <div class="be-stack">
       ${adminModuleHead(`डिजिटल QR ID कार्ड सूची (${members.length})`, "idcard", "ID कार्ड देखें ↗")}
+      <div class="be-alert be-alert--info">
+        <span>🪪 <b>State-wise Unique ID प्रणाली सक्रिय:</b> अब हर नए सदस्य को उसके राज्य के Code से यूनिक ID मिलता है (जैसे <code>BE-UP-0001</code>, <code>BE-BR-0001</code>, <code>BE-OD-0001</code>, <code>BE-MH-0001</code>)। पहले से जारी सभी पुराने <code>BE-IND-XXXX</code> कार्ड पूर्णतः सुरक्षित हैं और प्रोफ़ाइल में राज्य बदलने पर पुराना ID नहीं बदलता।</span>
+      </div>
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>पहचान संख्या</th><th>नाम</th><th>पद</th><th>सत्यापन</th></tr></thead><tbody>
         ${members
           .map(

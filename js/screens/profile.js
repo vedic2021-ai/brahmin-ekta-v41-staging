@@ -12,6 +12,7 @@ import {
   currentUser,
   isMember,
   approvedLeaderApp,
+  getAppointmentLetterForUser,
   canAccessAdmin,
 } from "../services/store.js";
 
@@ -22,6 +23,7 @@ export function renderProfile() {
   const u = currentUser();
   const mem = isMember(u);
   const la = approvedLeaderApp(u);
+  const appt = getAppointmentLetterForUser(u?.id);
   const waNum = String(s.supportWhatsApp || "").replace(/\D/g, "");
   const waHref = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent("🙏 नमस्ते, मुझे ब्राह्मण एकता ऐप के संबंध में सहायता चाहिए।")}` : "";
   const officeAddress = s.officeAddress || org.address || "";
@@ -59,8 +61,20 @@ export function renderProfile() {
 
         <button type="button" class="be-menu-tile" data-act="nav" data-screen="idcard">
           <span class="be-menu-tile__ic">${icon("id", 18)}</span>
-          <span class="be-menu-tile__txt"><b>Membership ID Card</b><small>${la ? `पदाधिकारी: ${la.designation.split("(")[0].trim()}` : mem ? `सदस्य ID: ${u.memberNo}` : "अपना डिजिटल ID Card देखें"}</small></span>
+          <span class="be-menu-tile__txt"><b>Membership ID Card</b><small>${la ? `पदाधिकारी: ${la.designation.split("(")[0].trim()} · ${la.officerNo}` : mem ? `सदस्य ID: ${u.memberNo}` : "अपना डिजिटल ID Card देखें"}</small></span>
         </button>
+
+        ${
+          appt
+            ? `<button type="button" class="be-menu-tile" data-act="nav" data-screen="appointment" style="${appt.status === "revoked" ? "border-color:#DC2626" : "border-color:rgba(212,175,55,.85);background:#FFFBEB"}">
+                <span class="be-menu-tile__ic" style="background:${appt.status === "revoked" ? "#FEE2E2;color:#991B1B" : "#FEF3C7;color:#92400E"}">${icon("file", 18)}</span>
+                <span class="be-menu-tile__txt">
+                  <b>${appt.status === "revoked" ? "Appointment Letter (निरस्त)" : "📜 Appointment Letter (नियुक्ति पत्र)"}</b>
+                  <small>${esc(appt.designation)} · ${esc(appt.letterNo)} · ${appt.status === "revoked" ? "निरस्त किया गया" : "PDF डाउनलोड / प्रिंट करें"}</small>
+                </span>
+              </button>`
+            : ""
+        }
 
         <button type="button" class="be-menu-tile" data-act="nav" data-screen="lapply">
           <span class="be-menu-tile__ic">${icon("award", 18)}</span>
