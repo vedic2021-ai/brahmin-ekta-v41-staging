@@ -193,7 +193,21 @@ export async function fbSignOut() {
 // ============================================================================
 // REAL-TIME FIRESTORE LISTENERS (Spark-Optimized with limits)
 // ============================================================================
-export function fbSubscribePublic({ onBanners, onDesignations, onCustomLocations, onSettings, onPosts }) {
+export function fbSubscribePublic({
+  onBanners,
+  onDesignations,
+  onCustomLocations,
+  onSettings,
+  onOrgProfile,
+  onMainOffice,
+  onPosts,
+  onListings,
+  onAnnouncements,
+  onGallery,
+  onCategories,
+  onCommittees,
+  onPolls,
+}) {
   if (!_ctx) return;
   const { db, fsMod } = _ctx;
 
@@ -222,17 +236,90 @@ export function fbSubscribePublic({ onBanners, onDesignations, onCustomLocations
     }, () => {})
   );
   _unsubs.push(
+    fsMod.onSnapshot(fsMod.doc(db, "settings", "orgProfile"), (snap) => {
+      bumpMetric("reads", 1);
+      if (snap.exists()) onOrgProfile?.(snap.data());
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.doc(db, "settings", "mainOffice"), (snap) => {
+      bumpMetric("reads", 1);
+      if (snap.exists()) onMainOffice?.(snap.data());
+    }, () => {})
+  );
+  _unsubs.push(
     fsMod.onSnapshot(
       fsMod.query(
         fsMod.collection(db, "posts"),
         fsMod.where("status", "==", "published"),
         fsMod.orderBy("pinned", "desc"),
         fsMod.orderBy("createdAt", "desc"),
-        fsMod.limit(25)
+        fsMod.limit(50)
       ),
       (snap) => {
         bumpMetric("reads", snap.size || 1);
         onPosts?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+  // Global public approved & published listings (Admin + Org + Approved User listings)
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(
+        fsMod.collection(db, "listings"),
+        fsMod.where("published", "==", true),
+        fsMod.where("status", "==", "approved")
+      ),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        onListings?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(fsMod.collection(db, "announcements"), fsMod.where("active", "==", true)),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        onAnnouncements?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(fsMod.collection(db, "gallery"), fsMod.where("active", "==", true)),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        onGallery?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(fsMod.collection(db, "categories"), (snap) => {
+      bumpMetric("reads", snap.size || 1);
+      onCategories?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, () => {})
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(fsMod.collection(db, "committees"), fsMod.where("active", "==", true)),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        onCommittees?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    )
+  );
+  _unsubs.push(
+    fsMod.onSnapshot(
+      fsMod.query(fsMod.collection(db, "polls"), fsMod.where("published", "==", true)),
+      (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        onPolls?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
       () => {}
     )
@@ -332,6 +419,37 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
         handlers.onAllPosts?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       }, () => {})
     );
+    // Admin gets ALL listings (including pending & rejected user submissions!)
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "listings"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllListings?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "appointmentLetters"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllAppointmentLetters?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "polls"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllPolls?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "announcements"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllAnnouncements?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
+    _unsubs.push(
+      fsMod.onSnapshot(fsMod.collection(db, "gallery"), (snap) => {
+        bumpMetric("reads", snap.size || 1);
+        handlers.onAllGallery?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, () => {})
+    );
   } else {
     _unsubs.push(
       fsMod.onSnapshot(
@@ -339,6 +457,28 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
         (snap) => {
           bumpMetric("reads", snap.size || 1);
           handlers.onMyLeaderApps?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        () => {}
+      )
+    );
+    // Normal users see their OWN pending/rejected listings alongside published public listings
+    _unsubs.push(
+      fsMod.onSnapshot(
+        fsMod.query(fsMod.collection(db, "listings"), fsMod.where("authorId", "==", uid)),
+        (snap) => {
+          bumpMetric("reads", snap.size || 1);
+          handlers.onMyListings?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        () => {}
+      )
+    );
+    // Normal users see their OWN issued/revoked appointment letters
+    _unsubs.push(
+      fsMod.onSnapshot(
+        fsMod.query(fsMod.collection(db, "appointmentLetters"), fsMod.where("userId", "==", uid)),
+        (snap) => {
+          bumpMetric("reads", snap.size || 1);
+          handlers.onMyAppointmentLetters?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
         () => {}
       )

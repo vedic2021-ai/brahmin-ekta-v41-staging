@@ -351,6 +351,14 @@ function bindCloudSubscriptions() {
       db.settings = { ...db.settings, ...s };
       markSynced(); emit(true);
     },
+    onOrgProfile: (op) => {
+      db.orgProfile = { ...(db.orgProfile || {}), ...op };
+      markSynced(); emit(true);
+    },
+    onMainOffice: (mo) => {
+      db.mainOffice = { ...(db.mainOffice || {}), ...mo };
+      markSynced(); emit(true);
+    },
     onPosts: (list) => {
       // Preserve loaded subcollection comments per post
       const prevMap = new Map((db.posts || []).map((p) => [p.id, p.comments || []]));
@@ -360,6 +368,35 @@ function bindCloudSubscriptions() {
         reports: Array.isArray(p.reports) ? p.reports : [],
         comments: Array.isArray(p.comments) && p.comments.length ? p.comments : (prevMap.get(p.id) || []),
       }));
+      markSynced(); emit(true);
+    },
+    onListings: (list) => {
+      // Merge published public listings with any current user's pending/rejected own listings
+      const myOwn = (db.listings || []).filter((l) => l.authorId === session.userId && !(l.published && l.status === "approved"));
+      const merged = new Map();
+      list.forEach((l) => merged.set(l.id, l));
+      myOwn.forEach((l) => { if (!merged.has(l.id)) merged.set(l.id, l); });
+      db.listings = [...merged.values()];
+      markSynced(); emit(true);
+    },
+    onAnnouncements: (list) => {
+      db.announcements = list;
+      markSynced(); emit(true);
+    },
+    onGallery: (list) => {
+      db.gallery = list;
+      markSynced(); emit(true);
+    },
+    onCategories: (list) => {
+      if (list.length) db.categories = list;
+      markSynced(); emit(true);
+    },
+    onCommittees: (list) => {
+      db.committees = list;
+      markSynced(); emit(true);
+    },
+    onPolls: (list) => {
+      db.polls = list;
       markSynced(); emit(true);
     },
   });
@@ -394,7 +431,19 @@ function bindCloudSubscriptions() {
         },
         onMyLeaderApps: (list) => {
           const approved = db.leaderApps.filter((a) => a.status === "approved");
-          db.leaderApps = [...list, ...approved.filter((a) => !list.some((x) => x.id === a.id))];
+          db.leaderApps = [...list, ...approved.filter((o) => !list.some((x) => x.id === o.id))];
+          markSynced(); emit(true);
+        },
+        onMyListings: (list) => {
+          const pub = (db.listings || []).filter((l) => l.published && l.status === "approved");
+          const merged = new Map();
+          pub.forEach((l) => merged.set(l.id, l));
+          list.forEach((l) => merged.set(l.id, l));
+          db.listings = [...merged.values()];
+          markSynced(); emit(true);
+        },
+        onMyAppointmentLetters: (list) => {
+          db.appointmentLetters = list;
           markSynced(); emit(true);
         },
         onReports: (list) => { db.reports = list; markSynced(); emit(true); },
@@ -414,6 +463,11 @@ function bindCloudSubscriptions() {
           }));
           markSynced(); emit(true);
         },
+        onAllListings: (list) => { db.listings = list; markSynced(); emit(true); },
+        onAllAppointmentLetters: (list) => { db.appointmentLetters = list; markSynced(); emit(true); },
+        onAllPolls: (list) => { db.polls = list; markSynced(); emit(true); },
+        onAllAnnouncements: (list) => { db.announcements = list; markSynced(); emit(true); },
+        onAllGallery: (list) => { db.gallery = list; markSynced(); emit(true); },
       });
       markSynced(); emit(true);
     } catch (err) {
@@ -1892,7 +1946,7 @@ export function setGalleryEnabled(enabled) {
     const mGal = db.menuItems.find((m) => m.screen === "gallery" || m.id === "m_gal");
     if (mGal) mGal.enabled = next;
   }
-  if (isCloudMode()) runCloud(fbPatchDoc("settings", "global", { galleryEnabled: next }));
+  if (isCloudMode()) runCloud(fbPatchDoc("settings", "public", { galleryEnabled: next }));
   addAudit("गैलरी मॉड्यूल स्थिति बदली", next ? "ON (User Panel में सक्रिय)" : "OFF (User Panel में छिपा, डेटा सुरक्षित)");
   emit();
   return next;
@@ -3003,12 +3057,20 @@ export function adminSaveFullMember(userId, patch = {}) {
     if (al.userId === target.id) { al.userName = target.name; al.mobile = target.mobile; al.memberNo = target.memberNo || ""; }
   }
 
-  if (isCloudMode()) runCloud(fbPatchDoc("users", target.id, {
-    name: target.name, mobile: target.mobile, gotra: target.gotra, bloodGroup: target.bloodGroup,
-    bio: target.bio, photo: target.photo, location: target.location, memberStatus: target.memberStatus,
-    isMember: target.isMember, memberNo: target.memberNo, memberSince: target.memberSince,
-    status: target.status, role: target.role, officerNo: target.officerNo || "",
-  }));
+  if (isCloudMode()) {
+    runCloud(fbPatchDoc("users", target.id, {
+      name: target.name, mobile: target.mobile, gotra: target.gotra, bloodGroup: target.bloodGroup,
+      bio: target.bio, photo: target.photo, location: target.location, memberStatus: target.memberStatus,
+      isMember: target.isMember, memberNo: target.memberNo, memberSince: target.memberSince,
+      status: target.status, role: target.role, officerNo: target.officerNo || "",
+    }));
+    for (const a of db.leaderApps || []) {
+      if (a.userId === target.id) runCloud(fbPutDoc("leaderApps", a.id, a));
+    }
+    for (const al of db.appointmentLetters || []) {
+      if (al.userId === target.id) runCloud(fbPutDoc("appointmentLetters", al.id, al));
+    }
+  }
   addAudit("सदस्यता विवरण अपडेट (Unified)", `${target.name} (${target.memberNo || target.mobile})`);
   emit();
   return target;

@@ -140,7 +140,6 @@ export function adminHeaderHtml({ view, isInstalled = false }) {
           </span>
         </button>
         <div class="be-admin-hdr__actions">
-          ${installButtonHtml(isInstalled)}
           ${
             isAdm
               ? `
@@ -204,7 +203,6 @@ export function headerHtml({ screen, view, isInstalled }) {
         }
 
         <div class="be-header__right">
-          ${installButtonHtml(isInstalled)}
           <button type="button" class="be-hdr-icon-btn" data-act="share-app" aria-label="वेबसाइट शेयर करें" title="शेयर करें">
             ${icon("share", 17)}
           </button>
