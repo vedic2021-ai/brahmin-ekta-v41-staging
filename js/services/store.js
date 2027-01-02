@@ -18,9 +18,11 @@ import {
   hashPin,
   verifyPinHash,
   hashMobileIndex,
+  hashTextSha256,
   cleanMobile,
   isValidMobile,
   validatePin,
+  validateUserSimplePin,
   uid,
   MAX_PIN_ATTEMPTS,
   LOCKOUT_MS,
@@ -666,7 +668,7 @@ export async function initStore() {
     }
   }
 
-  if (!session.userId && !["splash", "login", "verify", "adminlogin"].includes(session.screen)) {
+  if (!session.userId && !["splash", "login", "register", "newpin", "verify", "adminlogin"].includes(session.screen)) {
     session.screen = "splash";
   }
   return { db, session };
@@ -996,20 +998,20 @@ export async function loginWithPin(mobile, pin) {
         }
         locks[m] = rec;
         saveCloudLockMap(locks);
-        throw new Error(`गलत PIN! शेष प्रयास: ${MAX_PIN_ATTEMPTS - rec.attempts}`);
+        throw new Error(`गलत WhatsApp नंबर या PIN! शेष प्रयास: ${MAX_PIN_ATTEMPTS - rec.attempts} (यदि पंजीकरण नहीं है तो पहले Register करें)`);
       }
       if (code === "auth/user-not-found") {
-        throw new Error("यह मोबाइल नंबर पंजीकृत नहीं है। कृपया नया पंजीकरण करें।");
+        throw new Error("यह WhatsApp नंबर पंजीकृत नहीं है। कृपया पहले नीचे नया पंजीकरण (Register) करें।");
       }
       if (code === "auth/too-many-requests") {
-        throw new Error("Firebase सुरक्षा: बहुत अधिक गलत प्रयास। कृपया कुछ देर बाद प्रयास करें।");
+        throw new Error("सुरक्षा कारण: बहुत अधिक गलत प्रयास। कृपया कुछ देर बाद प्रयास करें।");
       }
       throw err;
     }
   }
 
   const info = await lookupMobile(m);
-  if (!info.user) throw new Error("यह मोबाइल नंबर पंजीकृत नहीं है। कृपया नया पंजीकरण करें।");
+  if (!info.user) throw new Error("यह WhatsApp नंबर पंजीकृत नहीं है। कृपया पहले नीचे नया पंजीकरण (Register) करें।");
   const u = info.user;
   if (u.status === "suspended") throw new Error("आपका खाता अस्थायी रूप से निलंबित है। कृपया सहायता केंद्र से संपर्क करें।");
   if (u.lockedUntil && u.lockedUntil > Date.now()) {
@@ -1044,29 +1046,46 @@ export async function loginWithPin(mobile, pin) {
   return u;
 }
 
-export async function registerUser({ mobile, name, gotra, bloodGroup, location, pin, confirmPin, joinMembership }) {
+export async function registerUser({ mobile, name, gotra = "", bloodGroup = "", location = {}, pin, confirmPin, joinMembership = true, signOutAfter = false, securityQuestion = "", securityAnswer = "" }) {
   const m = cleanMobile(mobile);
-  if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय मोबाइल नंबर दर्ज करें।");
+  if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय WhatsApp मोबाइल नंबर दर्ज करें।");
   if (!String(name || "").trim() || name.trim().length < 2) throw new Error("कृपया अपना पूरा नाम दर्ज करें।");
-  if (!location?.state || !location?.district) throw new Error("कृपया राज्य और जिला अवश्य चुनें।");
-  const pinErr = validatePin(pin, confirmPin, m);
+  const pinErr = validateUserSimplePin(pin, confirmPin);
   if (pinErr) throw new Error(pinErr);
 
+  const sq = String(securityQuestion || "क्या आपने BRAHMIN EKTA में स्वयं Registration किया है?").trim().slice(0, 180);
+  const saNorm = String(securityAnswer || "").trim().toLowerCase() === "no" ? "no" : String(securityAnswer || "").trim().toLowerCase() === "yes" ? "yes" : "";
+  const saHash = saNorm ? await hashTextSha256(`BE-SQ-V1:${m}:${saNorm}`) : "";
   const wantsJoin = Boolean(joinMembership && db.settings.membershipEnabled);
 
   if (isCloudMode()) {
     try {
       const res = await fbRegisterUser({ mobile: m, pin, name, gotra, bloodGroup, location, wantsJoin });
+      // Store question hint locally on this device (NEVER inside Firestore users/{uid} so rules stay strict!)
+      if (sq && saHash) {
+        try {
+          const sqMap = JSON.parse(localStorage.getItem("be_secq_meta_v1") || "{}");
+          sqMap[m] = { q: sq, h: saHash, updatedAt: Date.now() };
+          localStorage.setItem("be_secq_meta_v1", JSON.stringify(sqMap));
+        } catch (_) {}
+      }
       upsertById(db.users, res.profile);
-      session.userId = res.uid;
-      session.view = "user";
-      session.screen = "home";
+      if (signOutAfter) {
+        await fbSignOut().catch(() => {});
+        session.userId = null;
+        session.view = "user";
+        session.screen = "login";
+      } else {
+        session.userId = res.uid;
+        session.view = "user";
+        session.screen = "home";
+      }
       markSynced();
       emit();
       return res.profile;
     } catch (err) {
       if (err?.code === "auth/email-already-in-use") {
-        throw new Error("यह मोबाइल नंबर पहले से पंजीकृत है। डुप्लिकेट खाता बनाने की अनुमति नहीं है।");
+        throw new Error("यह WhatsApp नंबर पहले से पंजीकृत है। कृपया नीचे लॉगिन पेज से लॉगिन करें।");
       }
       throw err;
     }
@@ -1088,6 +1107,8 @@ export async function registerUser({ mobile, name, gotra, bloodGroup, location, 
     mobile: m,
     mobileHash: mHash,
     pinHash: pHash,
+    securityQuestion: sq,
+    securityAnswerHash: saHash,
     role: wantsJoin && autoApprove ? "member" : "public",
     adminRole: "",
     status: "active",
@@ -1121,12 +1142,72 @@ export async function registerUser({ mobile, name, gotra, bloodGroup, location, 
     `user:${id}`,
     "welcome"
   );
-  session.userId = id;
-  session.view = "user";
-  session.screen = "home";
+  if (signOutAfter) {
+    session.userId = null;
+    session.view = "user";
+    session.screen = "login";
+  } else {
+    session.userId = id;
+    session.view = "user";
+    session.screen = "home";
+  }
   syncBrowserHistory({ push: true });
   emit();
   return newUser;
+}
+
+export function getSecurityQuestionForMobile(mobile) {
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) return null;
+  if (isCloudMode()) {
+    try {
+      const sqMap = JSON.parse(localStorage.getItem("be_secq_meta_v1") || "{}");
+      if (sqMap[m]?.q) return { exists: true, question: sqMap[m].q, mode: "cloud" };
+    } catch (_) {}
+    return { exists: true, question: "क्या आपने BRAHMIN EKTA में स्वयं Registration किया है?", mode: "cloud" };
+  }
+  const u = db.users.find((x) => cleanMobile(x.mobile) === m);
+  if (!u) return { exists: false, question: "", mode: "local" };
+  return {
+    exists: true,
+    question: u.securityQuestion || "क्या आपने BRAHMIN EKTA में स्वयं Registration किया है?",
+    hasAnswer: Boolean(u.securityAnswerHash),
+    mode: "local",
+  };
+}
+
+export async function verifySecurityQuestionAndResetPin({ mobile, answer, newPin, confirmPin }) {
+  const m = cleanMobile(mobile);
+  if (!isValidMobile(m)) throw new Error("कृपया 10 अंकों का वैध WhatsApp नंबर दर्ज करें।");
+  const normAns = String(answer || "").trim().toLowerCase();
+  if (!["yes", "no"].includes(normAns)) throw new Error("कृपया Security Question का उत्तर (हाँ / नहीं) चुनें।");
+
+  if (isCloudMode()) {
+    throw new Error("🔒 सुरक्षा नियम: Cloud में केवल Yes/No चुनकर किसी खाते का PIN रीसेट नहीं किया जा सकता। कृपया नीचे Admin WhatsApp सत्यापन या Recovery अनुरोध भेजें।");
+  }
+
+  const u = db.users.find((x) => cleanMobile(x.mobile) === m);
+  if (!u) throw new Error("यह WhatsApp नंबर पंजीकृत नहीं है। कृपया पहले नया पंजीकरण (Register) करें।");
+  if (!u.securityAnswerHash) {
+    throw new Error("इस खाते में Security Question उत्तर सहेजा नहीं गया है। कृपया Admin सहायता से सत्यापन करवाएँ।");
+  }
+  const providedHash = await hashTextSha256(`BE-SQ-V1:${m}:${normAns}`);
+  if (providedHash !== u.securityAnswerHash) {
+    db.loginLog.unshift({ id: uid("lg"), userId: u.id, mobile: m, ok: false, note: "गलत Security Question उत्तर (PIN Reset रोका गया)", at: Date.now() });
+    emit();
+    throw new Error("❌ Security Question का उत्तर गलत है! PIN रीसेट रोका गया।");
+  }
+  const err = validateUserSimplePin(newPin, confirmPin);
+  if (err) throw new Error(err);
+
+  u.pinHash = await hashPin(newPin);
+  u.pinAttempts = 0;
+  u.lockedUntil = 0;
+  db.loginLog.unshift({ id: uid("lg"), userId: u.id, mobile: m, ok: true, note: "PIN Reset सफल (Hashed New PIN)", at: Date.now() });
+  addAudit("उपयोगकर्ता ने Security Question सत्यापन के बाद PIN रीसेट किया", `${u.name} (${m})`);
+  session.userId = null;
+  emit();
+  return u;
 }
 
 export async function changeOwnPin(oldPin, newPin, confirmPin) {

@@ -20,6 +20,8 @@ import {
   recordWelcomeEvent,
   getLatestWelcomeForUser,
   isValidWhatsAppMobile,
+  hasWelcomeBeenTriggered,
+  markWelcomeTriggered,
 } from "./utils/welcome.js";
 import {
   renderIdCardCanvas,
@@ -46,6 +48,8 @@ import {
   lookupMobile,
   loginWithPin,
   registerUser,
+  getSecurityQuestionForMobile,
+  verifySecurityQuestionAndResetPin,
   changeOwnPin,
   submitPinResetRequest,
   adminResetUserPin,
@@ -549,24 +553,29 @@ function renderModal() {
 
             ${d.errorMsg ? `<div class="be-alert be-alert--danger" style="font-size:11.5px"><span>${esc(d.errorMsg)}</span></div>` : ""}
 
+            <div class="be-alert be-alert--info" style="font-size:11px;padding:7px 10px;margin:0">
+              <b>ℹ️ ईमानदार Delivery स्थिति:</b>
+              <span>Automatic WhatsApp API व SMS Gateway अभी <b>PENDING (बंद)</b> हैं — नीचे के बटन केवल आपके डिवाइस में <b>Manual</b> रूप से WhatsApp/SMS ऐप खोलते हैं (कोई Paid API चालू नहीं है)।</span>
+            </div>
+
             <div class="be-welcome-actions">
               ${
                 wCfg.welcomeWhatsAppEnabled && waUrl
-                  ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="welcome-send-wa">📲 WhatsApp पर खोलें</button>`
+                  ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="welcome-send-wa">📲 WhatsApp खोलें (Manual)</button>`
                   : `<button type="button" class="be-btn be-btn--sm" disabled title="WhatsApp विकल्प उपलब्ध नहीं या नंबर नहीं है">📲 WhatsApp अनुपलब्ध</button>`
               }
               ${
                 wCfg.welcomeSmsEnabled && smsUrl
-                  ? `<button type="button" class="be-btn be-btn--gold-outline be-btn--sm" data-act="welcome-send-sms">💬 SMS Fallback</button>`
+                  ? `<button type="button" class="be-btn be-btn--gold-outline be-btn--sm" data-act="welcome-send-sms">💬 SMS खोलें (Manual)</button>`
                   : `<button type="button" class="be-btn be-btn--sm" disabled>💬 SMS अनुपलब्ध</button>`
               }
             </div>
 
             <div class="be-row-between" style="flex-wrap:wrap;gap:8px;width:100%">
               <button type="button" class="be-btn be-btn--sm" data-act="welcome-copy-msg">📋 संदेश कॉपी करें</button>
-              <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="welcome-skip">${d.fromProfile ? "बंद करें" : "होम पेज पर आगे बढ़ें →"}</button>
+              <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="welcome-skip">${d.fromProfile ? "बंद करें" : d.toLogin ? "लॉगिन पेज पर आगे बढ़ें →" : "होम पेज पर आगे बढ़ें →"}</button>
             </div>
-            <p class="be-hint" style="font-size:10.5px;text-align:center;margin:0">₹0 निःशुल्क आधिकारिक तरीका: कोई Paid SMS/WhatsApp API सक्रिय नहीं है। WhatsApp/SMS खुलने के बाद कृपया Send बटन स्वयं दबाएँ।</p>
+            <p class="be-hint" style="font-size:10.5px;text-align:center;margin:0">WhatsApp/SMS ऐप खुलने के बाद कृपया Send बटन स्वयं दबाएँ। <b>PIN कभी नहीं भेजा जाता।</b></p>
           </div>
         </div>
       </div>
@@ -574,7 +583,7 @@ function renderModal() {
   }
 }
 
-function openWelcomeModalForUser(user, { consent = false, fromProfile = false, channel = "in_app" } = {}) {
+function openWelcomeModalForUser(user, { consent = false, fromProfile = false, force = false, toLogin = false, channel = "in_app" } = {}) {
   const db = getDb();
   const wCfg = getWelcomeSettings(db.settings);
   if (!wCfg.welcomeEnabled && !fromProfile) {
@@ -587,21 +596,44 @@ function openWelcomeModalForUser(user, { consent = false, fromProfile = false, c
       consent: false,
       note: "Admin ने Welcome Message OFF रखा है",
     });
-    return;
+    return false;
   }
-  const consentKey = user?.id || cleanMobile(user?.mobile || "");
-  const effectiveConsent = consent || getUserWelcomeConsent(consentKey);
-  if (consentKey && consent) setUserWelcomeConsent(consentKey, true);
-  const existing = fromProfile ? getLatestWelcomeForUser(user?.id, user?.mobile) : null;
-  if (!fromProfile) {
+  const cleanM = cleanMobile(user?.mobile || "");
+  if (!fromProfile && !force && hasWelcomeBeenTriggered(user?.id || "", cleanM)) {
     recordWelcomeEvent({
       userId: user?.id || "",
       name: user?.name || "",
-      mobile: user?.mobile || "",
+      mobile: cleanM,
+      channel: "system",
+      status: "duplicate_blocked",
+      consent: Boolean(consent),
+      note: "Duplicate Welcome Message रोका गया",
+    });
+    return false;
+  }
+  const consentKey = user?.id || cleanM;
+  const effectiveConsent = consent || getUserWelcomeConsent(consentKey);
+  if (consentKey && consent) setUserWelcomeConsent(consentKey, true);
+  const existing = fromProfile ? getLatestWelcomeForUser(user?.id, cleanM) : null;
+  if (!fromProfile) {
+    markWelcomeTriggered(user?.id || "", cleanM);
+    recordWelcomeEvent({
+      userId: user?.id || "",
+      name: user?.name || "",
+      mobile: cleanM,
       channel,
       status: "in_app_shown",
       consent: effectiveConsent,
-      note: effectiveConsent ? "Registration पर दिखाया गया (Consent ON)" : "Registration पर दिखाया गया (Consent प्रतीक्षित)",
+      note: effectiveConsent ? "Registration पर In-App दिखाया (Manual Consent ON)" : "Registration पर In-App दिखाया",
+    });
+    recordWelcomeEvent({
+      userId: user?.id || "",
+      name: user?.name || "",
+      mobile: cleanM,
+      channel: "whatsapp_api",
+      status: "pending_auto_api",
+      consent: effectiveConsent,
+      note: "Automatic WhatsApp/SMS API बंद है (Paid API अनुमति अपेक्षित)",
     });
   }
   ui.modal = {
@@ -609,15 +641,17 @@ function openWelcomeModalForUser(user, { consent = false, fromProfile = false, c
     data: {
       userId: user?.id || "",
       name: user?.name || "",
-      mobile: cleanMobile(user?.mobile || ""),
+      mobile: cleanM,
       consent: effectiveConsent,
       consentError: false,
       errorMsg: "",
       status: existing?.status || "in_app_shown",
       fromProfile,
+      toLogin,
     },
   };
   renderModal();
+  return true;
 }
 
 async function hydrateCanvases(screen) {
@@ -945,6 +979,17 @@ document.addEventListener("click", async (e) => {
         if (ta) ta.value = DEFAULT_WELCOME_TEMPLATE;
         if (prev) prev.textContent = buildWelcomeMessage(DEFAULT_WELCOME_TEMPLATE, { name: "पंडित राजेश शर्मा" });
         toast("↩️ डिफ़ॉल्ट Welcome Message टेक्स्ट वापस आ गया — सेव करना न भूलें।");
+        break;
+      }
+      case "adm-welcome-retry": {
+        const mob = cleanMobile(btn.dataset.mobile || "");
+        const nm = String(btn.dataset.name || "").trim();
+        if (!isValidMobile(mob)) {
+          toast("⛔ वैध 10-अंकीय मोबाइल नंबर उपलब्ध नहीं है।");
+          break;
+        }
+        openWelcomeModalForUser({ id: "", name: nm, mobile: mob }, { fromProfile: true, force: true });
+        toast("↻ Retry के लिए Welcome Message खोला गया।");
         break;
       }
       case "fill-demo": {
@@ -1899,6 +1944,16 @@ document.addEventListener("submit", async (e) => {
         toast("🎉 प्रथम Super Admin खाता बन गया! Admin Console खुला।");
         break;
       }
+      case "user-pin-login": {
+        const wa = cleanMobile(fd.get("mobile"));
+        const p = String(fd.get("pin") || "").trim();
+        if (!isValidMobile(wa)) throw new Error("कृपया 10 अंकों का वैध भारतीय WhatsApp नंबर दर्ज करें।");
+        if (!/^\d{4,6}$/.test(p)) throw new Error("कृपया अपना 4 अंकों का PIN दर्ज करें।");
+        const usr = await loginWithPin(wa, p);
+        try { sessionStorage.removeItem("be_reg_success_v1"); } catch (_) {}
+        toast(`🙏 स्वागत है, ${usr?.name || "सदस्य"}!`);
+        break;
+      }
       case "user-wa-continue": {
         const wa = cleanMobile(fd.get("mobile"));
         const p = String(fd.get("pin") || "").trim();
@@ -1980,17 +2035,50 @@ document.addEventListener("submit", async (e) => {
           location,
           pin: fd.get("pin"),
           confirmPin: fd.get("confirmPin"),
+          securityQuestion: fd.get("secQuestion"),
+          securityAnswer: fd.get("secAnswer"),
           joinMembership: form.querySelector('[name="joinMembership"]')?.checked,
+          signOutAfter: true,
         });
-        toast("🎉 पंजीकरण सफल! ब्राह्मण एकता में आपका स्वागत है।");
-        openWelcomeModalForUser(created, { consent, channel: "in_app" });
+        const regMob = cleanMobile(created?.mobile || fd.get("mobile"));
+        try { sessionStorage.setItem("be_reg_success_v1", regMob); } catch (_) {}
+        navigate("login", { mobile: regMob, regSuccess: true }, "user");
+        toast("आपका पंजीकरण सफलतापूर्वक पूरा हो गया है। अब अपने WhatsApp नंबर और PIN से लॉगिन करें।");
+        openWelcomeModalForUser(created, { consent, toLogin: true, channel: "in_app" });
         break;
       }
-      case "pin-reset-req":
-        await submitPinResetRequest(fd.get("mobile"), fd.get("reason"));
-        toast("PIN रीसेट अनुरोध Admin Security Queue में भेज दिया गया।");
-        navigate("login");
+      case "forgot-pin-lookup": {
+        const mob = cleanMobile(fd.get("mobile"));
+        if (!isValidMobile(mob)) throw new Error("कृपया 10 अंकों का वैध भारतीय WhatsApp नंबर दर्ज करें।");
+        const info = getSecurityQuestionForMobile(mob);
+        if (!info || !info.exists) {
+          throw new Error("यह WhatsApp नंबर पंजीकृत नहीं है। कृपया पहले नया पंजीकरण (Register) करें।");
+        }
+        navigate("newpin", { step: "verify", mobile: mob, question: info.question }, "user");
         break;
+      }
+      case "forgot-pin-reset": {
+        await verifySecurityQuestionAndResetPin({
+          mobile: fd.get("mobile"),
+          answer: fd.get("secAnswer"),
+          newPin: fd.get("newPin"),
+          confirmPin: fd.get("confirmPin"),
+        });
+        const mob = cleanMobile(fd.get("mobile"));
+        toast("आपका PIN सफलतापूर्वक बदल गया है। अब नए PIN से Login करें।");
+        navigate("login", { mobile: mob }, "user");
+        break;
+      }
+      case "pin-reset-req": {
+        const sq = String(fd.get("secQuestion") || "").trim();
+        const sa = String(fd.get("secAnswer") || "").trim();
+        const baseReason = String(fd.get("reason") || "").trim();
+        const fullReason = sq ? `${baseReason} | Security Q: ${sq} (Ans: ${sa})` : baseReason;
+        await submitPinResetRequest(fd.get("mobile"), fullReason.slice(0, 480));
+        toast("✅ PIN रीसेट अनुरोध Admin सत्यापन Queue में सुरक्षित भेजा गया।");
+        navigate("login", { mobile: cleanMobile(fd.get("mobile")) }, "user");
+        break;
+      }
       case "change-pin":
         await changeOwnPin(fd.get("oldPin"), fd.get("newPin"), fd.get("confirmPin"));
         toast("✅ आपका सुरक्षा PIN सफलतापूर्वक अपडेट हुआ।");

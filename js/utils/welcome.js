@@ -25,16 +25,19 @@ BRAHMIN EKTA परिवार में आपका हार्दिक स
 
 export const WELCOME_LOG_KEY = "be_welcome_logs_v1";
 export const WELCOME_CONSENT_KEY = "be_welcome_consent_v1";
+export const WELCOME_DEDUPE_KEY = "be_welcome_dedupe_v1";
 
 export const WELCOME_STATUS_META = {
-  in_app_shown: { label: "In-App दिखाया गया ✅", cls: "be-chip--green" },
-  pending_consent: { label: "सहमति प्रतीक्षित ⏳", cls: "be-chip--gold" },
-  whatsapp_opened: { label: "WhatsApp खोला गया (Send दबाएँ) 📲", cls: "be-chip--green" },
-  sms_opened: { label: "SMS ऐप खोला गया (Send दबाएँ) 💬", cls: "be-chip--blue" },
+  in_app_shown: { label: "In-App भेजा गया ✅", cls: "be-chip--green" },
+  pending_consent: { label: "Manual सहमति प्रतीक्षित ⏳", cls: "be-chip--gold" },
+  pending_auto_api: { label: "Auto Delivery Pending (API बंद) ⏳", cls: "be-chip--gold" },
+  whatsapp_opened: { label: "WhatsApp खोला (Manual Send बाकी) 📲", cls: "be-chip--green" },
+  sms_opened: { label: "SMS ऐप खोला (Manual Send बाकी) 💬", cls: "be-chip--blue" },
   copied: { label: "संदेश कॉपी हुआ 📋", cls: "be-chip--green" },
+  duplicate_blocked: { label: "Duplicate रोका गया 🛡️", cls: "" },
   skipped: { label: "छोड़ दिया गया ⏭️", cls: "" },
-  failed: { label: "विफल — पुनः प्रयास करें ⚠️", cls: "be-chip--red" },
-  disabled: { label: "Admin द्वारा बंद ⏸️", cls: "" },
+  failed: { label: "असफल — Retry करें ⚠️", cls: "be-chip--red" },
+  disabled: { label: "Admin द्वारा बंद (OFF) ⏸️", cls: "" },
 };
 
 const SENSITIVE_PATTERNS = [
@@ -159,10 +162,12 @@ export function getWelcomeStats() {
   const stats = {
     total: logs.length,
     in_app_shown: 0,
+    pending_auto_api: 0,
     whatsapp_opened: 0,
     sms_opened: 0,
     copied: 0,
     skipped: 0,
+    duplicate_blocked: 0,
     failed: 0,
     pending_consent: 0,
   };
@@ -170,6 +175,24 @@ export function getWelcomeStats() {
     if (typeof stats[item.status] === "number") stats[item.status] += 1;
   }
   return stats;
+}
+
+export function hasWelcomeBeenTriggered(userId = "", mobile = "") {
+  const map = safeReadJson(WELCOME_DEDUPE_KEY, {});
+  const cleanM = cleanIndianMobile(mobile);
+  if (userId && map[`u:${userId}`]) return true;
+  if (cleanM && map[`m:${cleanM}`]) return true;
+  return false;
+}
+
+export function markWelcomeTriggered(userId = "", mobile = "") {
+  const map = safeReadJson(WELCOME_DEDUPE_KEY, {});
+  const next = map && typeof map === "object" ? { ...map } : {};
+  const ts = Date.now();
+  const cleanM = cleanIndianMobile(mobile);
+  if (userId) next[`u:${userId}`] = ts;
+  if (cleanM) next[`m:${cleanM}`] = ts;
+  safeWriteJson(WELCOME_DEDUPE_KEY, next);
 }
 
 export function getUserWelcomeConsent(key) {

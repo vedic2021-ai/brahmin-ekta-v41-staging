@@ -58,6 +58,20 @@ export function validatePin(pin, confirmPin = null, mobile = "") {
   return "";
 }
 
+/**
+ * Simple 4-digit numeric PIN validator for general User Registration / PIN Recovery.
+ * Accepts ANY 4 digits (e.g. 2580, 4729, 1357) with no letters/special symbols.
+ * Strictly Admin PIN setup continues using validatePin() above.
+ */
+export function validateUserSimplePin(pin, confirmPin = null) {
+  const p = String(pin || "").trim();
+  if (!/^\d{4}$/.test(p)) return "PIN ठीक 4 अंकों का होना चाहिए (केवल संख्या 0–9, अक्षर या चिन्ह नहीं)।";
+  if (confirmPin !== null && p !== String(confirmPin).trim()) {
+    return "दोनों PIN आपस में मेल नहीं खाते। कृपया एक जैसा 4 अंकों का PIN दर्ज करें।";
+  }
+  return "";
+}
+
 function bytesToHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -129,6 +143,12 @@ export async function hashMobileIndex(mobile) {
   const enc = new TextEncoder();
   const normalized = `BE-MOB-V1:${cleanMobile(mobile)}`;
   const buf = await crypto.subtle.digest("SHA-256", enc.encode(normalized));
+  return bytesToHex(new Uint8Array(buf));
+}
+
+export async function hashTextSha256(text) {
+  const enc = new TextEncoder();
+  const buf = await crypto.subtle.digest("SHA-256", enc.encode(String(text || "")));
   return bytesToHex(new Uint8Array(buf));
 }
 

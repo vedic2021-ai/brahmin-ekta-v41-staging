@@ -1516,31 +1516,31 @@ function modSettings(db) {
 
         <div class="be-table-wrap" style="margin-top:4px">
           <table class="be-table" style="font-size:11.5px">
-            <thead><tr><th>चैनल / सेवा</th><th>लागत</th><th>स्थिति</th></tr></thead>
+            <thead><tr><th>चैनल / सेवा</th><th>प्रकार / लागत</th><th>स्थिति</th></tr></thead>
             <tbody>
-              <tr><td>In-App Welcome Card + Notification</td><td><b>₹0 Free</b></td><td><span class="be-chip be-chip--green">सक्रिय</span></td></tr>
-              <tr><td>WhatsApp Deep-Link (<code>wa.me</code> + Consent)</td><td><b>₹0 Free</b></td><td><span class="be-chip ${wCfg.welcomeWhatsAppEnabled ? "be-chip--green" : ""}">${wCfg.welcomeWhatsAppEnabled ? "सक्रिय" : "बंद"}</span></td></tr>
-              <tr><td>SMS App Fallback (<code>sms:</code> + Consent)</td><td><b>₹0 App Side</b></td><td><span class="be-chip ${wCfg.welcomeSmsEnabled ? "be-chip--green" : ""}">${wCfg.welcomeSmsEnabled ? "सक्रिय" : "बंद"}</span></td></tr>
-              <tr><td>Auto WhatsApp Business Cloud API</td><td>Meta Approval + Paid</td><td><span class="be-chip">बंद (अनुमति अपेक्षित)</span></td></tr>
-              <tr><td>Auto SMS Gateway (MSG91 / Fast2SMS + DLT)</td><td>Paid SMS Credits</td><td><span class="be-chip">बंद (अनुमति अपेक्षित)</span></td></tr>
+              <tr><td>In-App Welcome Card + Notification</td><td>Auto · <b>₹0 Free</b></td><td><span class="be-chip be-chip--green">सक्रिय</span></td></tr>
+              <tr><td>Click-to-WhatsApp (<code>wa.me</code> + Consent)</td><td>Manual · <b>₹0 Free</b></td><td><span class="be-chip ${wCfg.welcomeWhatsAppEnabled ? "be-chip--green" : ""}">${wCfg.welcomeWhatsAppEnabled ? "सक्रिय (Manual)" : "बंद"}</span></td></tr>
+              <tr><td>SMS App Link (<code>sms:</code> + Consent)</td><td>Manual · <b>₹0 App Side</b></td><td><span class="be-chip ${wCfg.welcomeSmsEnabled ? "be-chip--green" : ""}">${wCfg.welcomeSmsEnabled ? "सक्रिय (Manual)" : "बंद"}</span></td></tr>
+              <tr><td>WhatsApp Business Cloud API</td><td><b>Automatic</b> · Meta + Paid</td><td><span class="be-chip be-chip--gold">PENDING (बंद)</span></td></tr>
+              <tr><td>SMS Gateway (MSG91/Fast2SMS + DLT)</td><td><b>Automatic</b> · Paid Credits</td><td><span class="be-chip be-chip--gold">PENDING (बंद)</span></td></tr>
             </tbody>
           </table>
         </div>
 
         <div>
-          <b style="font-size:12px;color:#6B141E">📊 Delivery Status सारांश (इस डिवाइस पर):</b>
+          <b style="font-size:12px;color:#6B141E">📊 Delivery Status सारांश एवं Failed / Retry लॉग:</b>
           <div class="be-welcome-stat-grid" style="margin-top:6px">
             <div class="be-welcome-stat"><b>${wStats.in_app_shown}</b><small>In-App</small></div>
-            <div class="be-welcome-stat"><b>${wStats.whatsapp_opened}</b><small>WhatsApp खोला</small></div>
-            <div class="be-welcome-stat"><b>${wStats.sms_opened}</b><small>SMS खोला</small></div>
-            <div class="be-welcome-stat"><b>${wStats.copied}</b><small>कॉपी हुआ</small></div>
-            <div class="be-welcome-stat"><b>${wStats.skipped}</b><small>छोड़ा गया</small></div>
-            <div class="be-welcome-stat"><b>${wStats.failed}</b><small>विफल/Retry</small></div>
+            <div class="be-welcome-stat"><b>${wStats.pending_auto_api}</b><small>Auto Pending</small></div>
+            <div class="be-welcome-stat"><b>${wStats.whatsapp_opened}</b><small>WA Manual</small></div>
+            <div class="be-welcome-stat"><b>${wStats.sms_opened}</b><small>SMS Manual</small></div>
+            <div class="be-welcome-stat"><b>${wStats.duplicate_blocked}</b><small>Dup रोका</small></div>
+            <div class="be-welcome-stat"><b>${wStats.failed}</b><small>असफल/Retry</small></div>
           </div>
           ${
             wLogs.length
-              ? `<div class="be-table-wrap" style="margin-top:8px"><table class="be-table" style="font-size:11px"><thead><tr><th>समय</th><th>नाम / नंबर</th><th>चैनल</th><th>स्थिति</th></tr></thead><tbody>
-                  ${wLogs.map((l) => `<tr><td>${new Date(l.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${esc(l.name || "—")}<br/><small>${l.mobile ? "+91 " + esc(l.mobile) : ""}</small></td><td>${esc(l.channel)}</td><td><span class="be-chip ${(WELCOME_STATUS_META[l.status] || {}).cls || ""}" style="font-size:10px">${esc((WELCOME_STATUS_META[l.status] || {}).label || l.status)}</span></td></tr>`).join("")}
+              ? `<div class="be-table-wrap" style="margin-top:8px"><table class="be-table" style="font-size:11px"><thead><tr><th>समय</th><th>नाम / नंबर</th><th>चैनल</th><th>स्थिति / एक्शन</th></tr></thead><tbody>
+                  ${wLogs.map((l) => `<tr><td>${new Date(l.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${esc(l.name || "—")}<br/><small>${l.mobile ? "+91 " + esc(l.mobile) : ""}</small></td><td>${esc(l.channel)}</td><td><span class="be-chip ${(WELCOME_STATUS_META[l.status] || {}).cls || ""}" style="font-size:10px">${esc((WELCOME_STATUS_META[l.status] || {}).label || l.status)}</span>${["failed", "pending_auto_api"].includes(l.status) && l.mobile ? ` <button type="button" class="be-btn be-btn--sm" style="margin-top:4px;font-size:10px;padding:2px 6px" data-act="adm-welcome-retry" data-name="${esc(l.name || "")}" data-mobile="${esc(l.mobile)}">↻ Retry</button>` : ""}</td></tr>`).join("")}
                 </tbody></table></div>`
               : `<p class="be-hint" style="font-size:11px;margin-top:6px">अभी कोई Welcome Message लॉग नहीं है। नए पंजीकरण के बाद यहाँ स्थिति दिखाई देगी।</p>`
           }

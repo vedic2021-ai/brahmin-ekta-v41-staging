@@ -1,6 +1,6 @@
 export const APP_CONFIG = {
-  VERSION: "4.3.0",
-  APP_BUILD: "v4.3.0-welcome1",
+  VERSION: "4.3.2",
+  APP_BUILD: "v4.3.2-clean-auth",
   SCHEMA_VERSION: 2,
   ENV: "staging",
   CLOUD_ADAPTER: "firebase-spark",
