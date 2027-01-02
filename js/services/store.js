@@ -2177,6 +2177,7 @@ export function saveMainOffice(patch) {
     ...patch,
     updatedAt: Date.now(),
   };
+  if (isCloudMode()) runCloud(fbPutDoc("settings", "mainOffice", db.mainOffice));
   addAudit("Main Office Listing अपडेट की", db.mainOffice.title || "Main Office");
   emit();
   return db.mainOffice;
@@ -2188,6 +2189,7 @@ export function toggleMainOffice(key = "published") {
   db.mainOffice = db.mainOffice || structuredClone(SEED_MAIN_OFFICE);
   db.mainOffice[key] = !db.mainOffice[key];
   db.mainOffice.updatedAt = Date.now();
+  if (isCloudMode()) runCloud(fbPutDoc("settings", "mainOffice", db.mainOffice));
   addAudit(`Main Office Listing ${key} बदला`, String(db.mainOffice[key]));
   emit();
 }
@@ -2233,6 +2235,7 @@ export function addPoll({ heading, subject, question, durationHours = 24, startA
   };
   if (!Array.isArray(db.polls)) db.polls = [];
   db.polls.unshift(poll);
+  if (isCloudMode()) runCloud(fbPutDoc("polls", poll.id, poll));
   addAudit(`नया Election/Poll बनाया (${cleanOpts.length} उम्मीदवार)`, poll.heading);
   emit();
   return poll;
@@ -2261,6 +2264,7 @@ export function updatePoll(id, patch) {
     patch = { ...patch, options: cleanOpts };
   }
   Object.assign(p, patch, { updatedAt: Date.now() });
+  if (isCloudMode()) runCloud(fbPatchDoc("polls", id, { ...patch, updatedAt: p.updatedAt }));
   addAudit("Election/Poll अपडेट किया", p.heading || id);
   emit();
 }
@@ -2269,6 +2273,7 @@ export function deletePoll(id) {
   const actor = currentUser();
   if (!canAccessAdmin(actor)) return;
   db.polls = (db.polls || []).filter((z) => z.id !== id);
+  if (isCloudMode()) runCloud(fbDeleteDoc("polls", id));
   addAudit("Election/Poll हटाया", id);
   emit();
 }
@@ -2280,6 +2285,7 @@ export function togglePollStatus(id) {
   if (p.status === "active" && p.endAt < Date.now()) {
     p.endAt = Date.now() + Math.max(1, Number(p.durationHours || 24)) * 3600000;
   }
+  if (isCloudMode()) runCloud(fbPatchDoc("polls", id, { status: p.status, endAt: p.endAt }));
   addAudit(`Poll स्थिति → ${p.status}`, p.heading);
   emit();
 }
@@ -2288,6 +2294,7 @@ export function togglePollResults(id) {
   const p = (db.polls || []).find((z) => z.id === id);
   if (!p) return;
   p.showResults = !p.showResults;
+  if (isCloudMode()) runCloud(fbPatchDoc("polls", id, { showResults: p.showResults }));
   addAudit(`Poll परिणाम दृश्य → ${p.showResults ? "ON" : "OFF"}`, p.heading);
   emit();
 }
@@ -2310,6 +2317,7 @@ export function castPollVote(pollId, optionId) {
   if (!opt) throw new Error("अमान्य विकल्प।");
   opt.votes = (opt.votes || 0) + 1;
   p.voters[u.id] = optionId;
+  if (isCloudMode()) runCloud(fbPatchDoc("polls", pollId, { options: p.options, voters: p.voters }));
   emit();
   return p;
 }
@@ -2432,6 +2440,10 @@ export function removeOfficer(appId) {
   const u = userById(app.userId);
   if (u && u.role === "officer") u.role = "member";
   normalizeOfficerOrders();
+  if (isCloudMode()) {
+    runCloud(fbPatchDoc("leaderApps", app.id, { status: "revoked" }));
+    if (u) runCloud(fbPatchDoc("users", u.id, { role: u.role }));
+  }
   addAudit("पदाधिकारी पद हटाया गया (ID Card पुनः सदस्य)", `${app.userName} (${app.designation})`);
   emit();
 }
@@ -2450,6 +2462,7 @@ export function saveContactSettings({ officeAddress, helplinePhone, supportWhats
     email: db.settings.supportEmail,
   };
   syncPublicSettings();
+  if (isCloudMode()) runCloud(fbPutDoc("settings", "orgProfile", db.orgProfile));
   addAudit("Address व Contact Settings अपडेट", db.settings.officeAddress || "Updated");
   emit();
 }

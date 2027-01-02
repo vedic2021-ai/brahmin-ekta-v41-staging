@@ -657,6 +657,15 @@ export async function fbMigrateLocalToCloud(localDb, actor) {
   for (const cm of localDb.committees || []) {
     await fbPutDoc("committees", cm.id, cm); count++;
   }
+  if (localDb.mainOffice) {
+    await fbPutDoc("settings", "mainOffice", localDb.mainOffice); count++;
+  }
+  for (const pl of localDb.polls || []) {
+    await fbPutDoc("polls", pl.id, pl); count++;
+  }
+  for (const al of localDb.appointmentLetters || []) {
+    await fbPutDoc("appointmentLetters", al.id, al); count++;
+  }
   if (localDb.orgProfile) {
     await fbPutDoc("settings", "orgProfile", localDb.orgProfile); count++;
   }

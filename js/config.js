@@ -1,6 +1,8 @@
 export const APP_CONFIG = {
-  VERSION: "4.1.3",
+  VERSION: "4.2.0",
+  SCHEMA_VERSION: 2,
   ENV: "staging",
+  CLOUD_ADAPTER: "firebase-spark",
   OFFICIAL_DOMAIN: "https://vedic2021-ai.github.io/brahmin-ekta",
   PLANNED_CUSTOM_DOMAIN: "https://brahminekta.in",
   ADMIN_PATH: "/#admin",
