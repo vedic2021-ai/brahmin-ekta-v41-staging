@@ -121,42 +121,7 @@ export const SEED_CATEGORIES = [
   { id: "cat4", name: "सामाजिक सूचना एवं रोजगार", scope: "listing", subcategories: ["रोजगार सहायता", "व्यापार निर्देशिका"], active: true, order: 4 },
 ];
 
-export const SEED_LISTINGS = [
-  {
-    id: "lst1",
-    title: "अखिल भारतीय निःशुल्क पुस्तक बैंक एवं मार्गदर्शन केंद्र",
-    category: "शिक्षा एवं छात्रवृत्ति",
-    subcategory: "पुस्तक बैंक",
-    description: "प्रतियोगी परीक्षाओं (UPSC, State PCS, NEET, JEE) की तैयारी कर रहे विद्यार्थियों के लिए निःशुल्क अध्ययन सामग्री व अनुभवी शिक्षकों का मार्गदर्शन।",
-    contact: "support@brahminekta.example",
-    location: "नई दिल्ली / ऑनलाइन (All India)",
-    priceOrTag: "निःशुल्क सेवा",
-    image: "./assets/banner-education.jpg",
-    docUrl: "",
-    docLabel: "",
-    status: "approved",
-    published: true,
-    order: 1,
-    createdAt: Date.now() - 86400000 * 2,
-  },
-  {
-    id: "lst2",
-    title: "सामुदायिक रक्तदान एवं स्वास्थ्य सहायता नेटवर्क",
-    category: "सेवा एवं स्वास्थ्य",
-    subcategory: "रक्तदान",
-    description: "आपातकालीन स्थिति में जिलेवार सक्रिय सदस्यों व रक्तदाताओं से त्वरित संपर्क सहायता।",
-    contact: "support@brahminekta.example",
-    location: "अखिल भारतीय (सभी राज्य)",
-    priceOrTag: "जन सेवा",
-    image: "./assets/banner-unity.jpg",
-    docUrl: "",
-    docLabel: "",
-    status: "approved",
-    published: true,
-    order: 2,
-    createdAt: Date.now() - 86400000 * 1,
-  },
-];
+export const SEED_LISTINGS = [];
 
 export const SEED_ANNOUNCEMENTS = [
   {
@@ -324,27 +289,6 @@ export const SEED_POSTS = [
     comments: [],
     reports: [],
     createdAt: Date.now() - 86400000 * 3,
-  },
-  {
-    id: "p2",
-    authorId: "system",
-    authorName: "आचार्य राघवेंद्र शुक्ल",
-    authorRole: "जिला अध्यक्ष · Varanasi",
-    kind: "video",
-    category: "शिक्षा एवं छात्रवृत्ति",
-    title: "भारतीय संस्कृति, शिक्षा एवं सामाजिक एकता संदेश",
-    body: "समाज के युवाओं में संस्कार, आधुनिक शिक्षा और परस्पर सहयोग बढ़ाने हेतु हमारा विशेष उद्बोधन देखें। (YouTube Embedding — Zero Hosting Cost!)",
-    image: "",
-    videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-    videoType: "youtube",
-    status: "published",
-    pinned: false,
-    featured: false,
-    order: 2,
-    likes: [],
-    comments: [],
-    reports: [],
-    createdAt: Date.now() - 86400000 * 1.5,
   },
 ];
 

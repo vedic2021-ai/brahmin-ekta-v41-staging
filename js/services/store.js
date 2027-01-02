@@ -559,16 +559,60 @@ export async function setupFirstSuperAdmin({ name, mobile, pin, confirmPin, loca
 }
 
 export async function initStore() {
+  const FRESH_EPOCH = "v4.4.0-fresh-1";
+  const FRESH_KEY = "be_fresh_reset_epoch";
+  let didFreshReset = false;
   try {
+    if (readLocalStorage(FRESH_KEY) !== FRESH_EPOCH) {
+      didFreshReset = true;
+      // Clear stale user sessions, locks, welcome logs, dedupe & forgot-PIN test artifacts
+      const clearLocal = [
+        SESSION_KEY, CLOUD_LOCK_KEY,
+        "be_secq_meta_v1", "be_welcome_logs_v1", "be_welcome_dedupe_v1",
+        "be_welcome_consent_v1",
+      ];
+      for (const k of clearLocal) {
+        try { localStorage.removeItem(k); } catch (_) {}
+      }
+      try {
+        sessionStorage.removeItem("be_reg_success_v1");
+        sessionStorage.removeItem("be_pending_wa_v1");
+      } catch (_) {}
+    }
     const raw = readLocalStorage(STORAGE_KEY);
     if (raw) db = JSON.parse(raw);
-    const rawSes = readLocalStorage(SESSION_KEY);
-    if (rawSes) session = { ...session, ...JSON.parse(rawSes) };
+    if (!didFreshReset) {
+      const rawSes = readLocalStorage(SESSION_KEY);
+      if (rawSes) session = { ...session, ...JSON.parse(rawSes) };
+    }
   } catch (e) {
     console.warn("Failed reading saved local state:", e);
   }
   if (!db || !Array.isArray(db.users)) {
     db = await buildInitialDb();
+    save();
+  }
+  if (didFreshReset) {
+    // Strictly keep Admin accounts & real Admin/Org/Main Office listings; purge old test users & fake/user listings
+    db.users = (db.users || []).filter((u) => u && (u.role === "admin" || u.adminRole === "super"));
+    const keptUserIds = new Set(db.users.map((u) => u.id));
+    db.mobileIndex = Object.fromEntries(
+      Object.entries(db.mobileIndex || {}).filter(([, uid]) => keptUserIds.has(uid))
+    );
+    db.listings = (db.listings || []).filter(
+      (l) => l && !l.isDemo && !["lst1", "lst2"].includes(l.id) && l.sourceType !== "user"
+    );
+    db.posts = (db.posts || []).filter((p) => p && p.id !== "p2");
+    db.loginLog = [];
+    db.pinRequests = [];
+    db.reports = [];
+    db.leaderApps = (db.leaderApps || []).filter((a) => keptUserIds.has(a.userId));
+    db.leaderRequests = [];
+    db.appointmentLetters = (db.appointmentLetters || []).filter((a) => keptUserIds.has(a.userId));
+    if (!db.mainOffice) db.mainOffice = structuredClone(SEED_MAIN_OFFICE);
+    if (!db.settings || typeof db.settings !== "object") db.settings = structuredClone(SEED_SETTINGS);
+    session = { userId: null, view: "user", screen: "splash", adminMod: "dashboard", params: {} };
+    writeLocalStorage(FRESH_KEY, FRESH_EPOCH);
     save();
   }
   // Ensure defaults exist on older caches + safe one-time v4.1.3 clean Home migration
