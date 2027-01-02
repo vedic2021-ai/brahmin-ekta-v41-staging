@@ -356,7 +356,14 @@ function bindCloudSubscriptions() {
       markSynced(); emit(true);
     },
     onSettings: (s) => {
-      db.settings = { ...db.settings, ...s };
+      const next = { ...db.settings, ...s };
+      if (!next.shareMessage || /अखिल भारतीय डिजिटल प्लेटफॉर्म से निःशुल्क जुड़ें|brahmin-ekta-in\.web\.app/i.test(String(next.shareMessage))) {
+        next.shareMessage = SEED_SETTINGS.shareMessage;
+      }
+      if (/brahmin-ekta-in\.web\.app/i.test(String(next.appDownloadUrl || ""))) {
+        next.appDownloadUrl = "";
+      }
+      db.settings = next;
       markSynced(); emit(true);
     },
     onOrgProfile: (op) => {

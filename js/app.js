@@ -347,10 +347,41 @@ function downloadText(filename, content, mime = "text/plain;charset=utf-8") {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+const STAGING_LIVE_SHARE_URL = "https://vedic2021-ai.github.io/brahmin-ekta-v41-staging/";
+const DEFAULT_OFFICIAL_SHARE_MSG = [
+  "🚩 ब्राह्मण एकता (BRAHMIN EKTA)",
+  "",
+  "🙏 आइए, ब्राह्मण समाज की एकता, संगठन और उत्थान के संकल्प से जुड़ें! एक निःशुल्क अखिल भारतीय डिजिटल मंच, जहाँ समाज की जानकारी, पदाधिकारी निर्देशिका, डिजिटल QR ID कार्ड और संगठन की गतिविधियाँ एक ही प्लेटफॉर्म पर उपलब्ध होंगी।",
+  "",
+  "संगठन अनेक, लक्ष्य एक! एकता ही हमारा बल!",
+  "",
+  "🏛️ Powered by OMM SHREE VEDIC PARIWAR FOUNDATION",
+  "",
+  "👉 आज ही निःशुल्क जुड़ें:",
+  "{{URL}}",
+  "",
+  "#BrahminEkta #ब्राह्मणएकता #एकताहीहमाराबल",
+].join("\n");
+
 function getOfficialShareUrl(db) {
   const configured = String(db?.settings?.appDownloadUrl || "").trim();
-  if (/^https?:\/\//i.test(configured) && !/github\.io/i.test(configured)) return configured;
-  return APP_CONFIG.OFFICIAL_DOMAIN || "https://brahmin-ekta-in.web.app";
+  // Never emit the un-deployed placeholder domain brahmin-ekta-in.web.app!
+  if (/^https?:\/\//i.test(configured) && !/brahmin-ekta-in\.web\.app/i.test(configured)) {
+    return configured.endsWith("/") ? configured : configured;
+  }
+  return APP_CONFIG.OFFICIAL_DOMAIN || STAGING_LIVE_SHARE_URL;
+}
+
+function buildFullShareMessage(db, urlOverride = "") {
+  const shareUrl = urlOverride || getOfficialShareUrl(db);
+  const raw = String(db?.settings?.shareMessage || "").trim();
+  // Auto-upgrade legacy short message or broken domain placeholder
+  const tpl = (!raw || /अखिल भारतीय डिजिटल प्लेटफॉर्म से निःशुल्क जुड़ें/.test(raw) || /brahmin-ekta-in\.web\.app/i.test(raw))
+    ? DEFAULT_OFFICIAL_SHARE_MSG
+    : raw;
+  if (tpl.includes("{{URL}}")) return tpl.replaceAll("{{URL}}", shareUrl);
+  if (tpl.includes(shareUrl)) return tpl;
+  return `${tpl}\n\n👉 आज ही निःशुल्क जुड़ें:\n${shareUrl}`;
 }
 
 async function copyTextReliable(text) {
@@ -543,33 +574,49 @@ function renderModal() {
   } else if (ui.modal.type === "share") {
     const db = getDb();
     const shareUrl = getOfficialShareUrl(db);
-    const shareTitle = `${db.settings.appName || "ब्राह्मण एकता"} | ${db.settings.appNameEn || "BRAHMIN EKTA"}`;
-    const msg = `${db.settings.shareMessage}\n${shareUrl}`;
+    const shareTitle = `${db.settings.appName || "ब्राह्मण एकता"} (${db.settings.appNameEn || "BRAHMIN EKTA"})`;
+    const msg = buildFullShareMessage(db, shareUrl);
+    const shortIntro = "आइए, ब्राह्मण समाज की एकता, संगठन और उत्थान के संकल्प से जुड़ें! निःशुल्क सदस्यता, पदाधिकारी निर्देशिका व डिजिटल QR ID कार्ड।";
+    const waHref = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    const fbHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(msg)}`;
+    const tgHref = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(msg)}`;
     root.innerHTML = `
       <div class="be-modal-backdrop" data-act="close-modal">
-        <div class="be-modal" role="dialog" aria-modal="true" data-stop-prop>
+        <div class="be-modal" role="dialog" aria-modal="true" style="max-width:460px" data-stop-prop>
           <div class="be-modal__head">
             <h3>📤 ${esc(shareTitle)} शेयर करें</h3>
             <button type="button" class="be-modal__close" data-act="close-modal">×</button>
           </div>
-          <div class="be-modal__body be-card-preview">
-            <canvas id="canvas-share-poster" width="720" height="960" style="max-width:300px;width:100%"></canvas>
-            <p class="be-hint" style="text-align:center">${esc(db.settings.shareMessage)}</p>
-            <div style="width:100%;font-size:12px;background:#FFF4E4;border:1px solid var(--be-border);border-radius:10px;padding:8px 10px;word-break:break-all">
-              <b>लिंक:</b> ${esc(shareUrl)}
+          <div class="be-modal__body be-stack-sm">
+            <div style="border:1.5px solid #D4AF37;border-radius:14px;overflow:hidden;background:#FFFDF9;box-shadow:0 6px 18px rgba(74,11,19,0.09)" data-share-preview-card="true">
+              <img src="./assets/og-share-v452.jpg" alt="ब्राह्मण एकता (BRAHMIN EKTA) Preview Banner" style="width:100%;aspect-ratio:1200/630;object-fit:cover;display:block" />
+              <div style="padding:10px 12px">
+                <div style="font-size:10.5px;font-weight:700;color:#C24E06;letter-spacing:0.02em;word-break:break-all">${esc(shareUrl)}</div>
+                <b style="display:block;color:#4A0B13;font-size:14px;margin-top:2px">ब्राह्मण एकता (BRAHMIN EKTA) — संगठन अनेक, लक्ष्य एक!</b>
+                <p style="font-size:11.5px;color:#574043;margin:4px 0 0;line-height:1.45">${esc(shortIntro)}</p>
+              </div>
             </div>
+            <div style="white-space:pre-line;font-size:11.5px;line-height:1.5;background:#FFF4E4;border:1px solid var(--be-border);border-radius:10px;padding:10px;max-height:150px;overflow-y:auto;color:#3A1D1F" data-share-msg-box="true">${esc(msg)}</div>
+            <details style="font-size:11.5px">
+              <summary style="cursor:pointer;font-weight:700;color:#6B141E;padding:4px 0">🖼️ शेयर पोस्टर (PNG) देखें / डाउनलोड करें ▾</summary>
+              <div style="text-align:center;margin-top:8px">
+                <canvas id="canvas-share-poster" width="720" height="960" style="max-width:260px;width:100%;border-radius:10px"></canvas>
+                <div style="margin-top:6px"><button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="dl-poster">पोस्टर डाउनलोड (PNG)</button></div>
+              </div>
+            </details>
           </div>
-          <div class="be-modal__foot">
-            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="native-share-app">📲 शेयर करें</button>
-            <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="dl-poster">पोस्टर (PNG)</button>
-            <a class="be-btn be-btn--green be-btn--sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a>
-            <button type="button" class="be-btn be-btn--sm" data-act="copy-share-link">लिंक कॉपी करें</button>
+          <div class="be-modal__foot" style="flex-wrap:wrap;gap:6px">
+            <a class="be-btn be-btn--green be-btn--sm" href="${esc(waHref)}" target="_blank" rel="noopener" data-share-wa="true">📲 WhatsApp</a>
+            <a class="be-btn be-btn--sm" style="background:#1877F2;color:#fff;border-color:#1877F2" href="${esc(fbHref)}" target="_blank" rel="noopener" data-share-fb="true">Facebook</a>
+            <a class="be-btn be-btn--sm" style="background:#229ED9;color:#fff;border-color:#229ED9" href="${esc(tgHref)}" target="_blank" rel="noopener" data-share-tg="true">Telegram</a>
+            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="native-share-app">शेयर करें</button>
+            <button type="button" class="be-btn be-btn--sm" data-act="copy-share-link">📋 कॉपी करें</button>
           </div>
         </div>
       </div>
     `;
     const c = document.getElementById("canvas-share-poster");
-    if (c) renderSharePosterCanvas(c, { message: db.settings.shareMessage, url: shareUrl });
+    if (c) renderSharePosterCanvas(c, { message: "संगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!\nPowered by OMM SHREE VEDIC PARIWAR FOUNDATION", url: shareUrl });
   } else if (ui.modal.type === "welcome") {
     const db = getDb();
     const d = ui.modal.data || {};
@@ -1194,7 +1241,7 @@ document.addEventListener("click", async (e) => {
             : getOfficialShareUrl(db);
           const shareUrl = `${base}#post?id=${encodeURIComponent(p.id)}`;
           const siteName = db.settings.appName || "ब्राह्मण एकता";
-          const text = `🚩 ${p.title}\n${String(p.body || "").slice(0, 140)}...\n— ${siteName}\n${shareUrl}`;
+          const text = `🚩 ${p.title}\n${String(p.body || "").slice(0, 160)}\n\nसंगठन अनेक, लक्ष्य एक! एकता ही हमारा बल!\n🏛️ Powered by OMM SHREE VEDIC PARIWAR FOUNDATION\n\n👉 आज ही निःशुल्क जुड़ें:\n${shareUrl}\n\n#BrahminEkta #ब्राह्मणएकता #एकताहीहमाराबल`;
           if (navigator.share) {
             try {
               await navigator.share({ title: `${p.title} — ${siteName}`, text, url: shareUrl });
@@ -1214,8 +1261,8 @@ document.addEventListener("click", async (e) => {
         break;
       case "native-share-app": {
         const shareUrl = getOfficialShareUrl(db);
-        const title = `${db.settings.appName || "ब्राह्मण एकता"} | ${db.settings.appNameEn || "BRAHMIN EKTA"}`;
-        const text = `${db.settings.shareMessage}\n${shareUrl}`;
+        const title = `${db.settings.appName || "ब्राह्मण एकता"} (${db.settings.appNameEn || "BRAHMIN EKTA"})`;
+        const text = buildFullShareMessage(db, shareUrl);
         if (navigator.share) {
           try {
             await navigator.share({ title, text, url: shareUrl });
@@ -1226,7 +1273,7 @@ document.addEventListener("click", async (e) => {
           }
         }
         const ok = await copyTextReliable(text);
-        toast(ok ? "✅ वेबसाइट लिंक व संदेश कॉपी हो गया!" : "कृपया ऊपर दिए गए लिंक को कॉपी करें।");
+        toast(ok ? "✅ पूरा शेयर मैसेज व लिंक कॉपी हो गया!" : "कृपया ऊपर दिए गए लिंक को कॉपी करें।");
         break;
       }
       case "dl-poster": {
@@ -1237,8 +1284,8 @@ document.addEventListener("click", async (e) => {
       }
       case "copy-share-link": {
         const url = getOfficialShareUrl(db);
-        const ok = await copyTextReliable(`${db.settings.shareMessage}\n${url}`);
-        toast(ok ? "✅ ऐप लिंक और संदेश कॉपी हो गया!" : "लिंक कॉपी नहीं हो सका — कृपया लिंक मैन्युअल कॉपी करें।");
+        const ok = await copyTextReliable(buildFullShareMessage(db, url));
+        toast(ok ? "✅ पूरा शेयर मैसेज और चालू लिंक कॉपी हो गया!" : "लिंक कॉपी नहीं हो सका — कृपया लिंक मैन्युअल कॉपी करें।");
         break;
       }
       case "dl-card-png": {
@@ -1740,7 +1787,7 @@ document.addEventListener("click", async (e) => {
             : getOfficialShareUrl(db);
           const shareUrl = `${base}#listing?id=${encodeURIComponent(l.id)}`;
           const siteName = db.settings.appName || "ब्राह्मण एकता";
-          const text = `🚩 ${l.title}\n${String(l.description || "").slice(0, 140)}\n— ${siteName}\n${shareUrl}`;
+          const text = `🚩 ${l.title}\n${String(l.description || "").slice(0, 160)}\n\nसंगठन अनेक, लक्ष्य एक! एकता ही हमारा बल!\n🏛️ Powered by OMM SHREE VEDIC PARIWAR FOUNDATION\n\n👉 आज ही निःशुल्क जुड़ें:\n${shareUrl}\n\n#BrahminEkta #ब्राह्मणएकता #एकताहीहमाराबल`;
           if (navigator.share) {
             try { await navigator.share({ title: l.title, text, url: shareUrl }); toast("लिस्टिंग शेयर की गई!"); break; } catch (err) { if (err?.name === "AbortError") break; }
           }

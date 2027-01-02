@@ -328,7 +328,7 @@ export const SEED_SETTINGS = {
   headerTickerEnabled: false,
   installButtonEnabled: true,
   sharePosterEnabled: true,
-  shareMessage: "🚩 ब्राह्मण एकता (BRAHMIN EKTA) अखिल भारतीय डिजिटल प्लेटफॉर्म से निःशुल्क जुड़ें! डिजिटल QR ID कार्ड, पदाधिकारी निर्देशिका और समाज की हर सूचना एक ही ऐप में पाएँ।",
+  shareMessage: "🚩 ब्राह्मण एकता (BRAHMIN EKTA)\n\n🙏 आइए, ब्राह्मण समाज की एकता, संगठन और उत्थान के संकल्प से जुड़ें! एक निःशुल्क अखिल भारतीय डिजिटल मंच, जहाँ समाज की जानकारी, पदाधिकारी निर्देशिका, डिजिटल QR ID कार्ड और संगठन की गतिविधियाँ एक ही प्लेटफॉर्म पर उपलब्ध होंगी।\n\nसंगठन अनेक, लक्ष्य एक! एकता ही हमारा बल!\n\n🏛️ Powered by OMM SHREE VEDIC PARIWAR FOUNDATION\n\n👉 आज ही निःशुल्क जुड़ें:\n{{URL}}\n\n#BrahminEkta #ब्राह्मणएकता #एकताहीहमाराबल",
   supportWhatsApp: "910000000000",
   supportEmail: "support@brahminekta.example",
   helplinePhone: "",
