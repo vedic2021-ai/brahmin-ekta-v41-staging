@@ -508,6 +508,17 @@ export function renderAdminLogin(params = {}) {
                   <p class="be-hint" style="margin:6px 0 0;font-size:12px">कृपया कुछ क्षण प्रतीक्षा करें।</p>
                 </div>
               `
+              : params.error
+              ? `
+                <div class="be-alert be-alert--danger" data-admin-pin-error="true">
+                  <b>⚠️ Admin PIN स्थिति लोड नहीं हो सकी</b>
+                  <span>${esc(params.error)}</span>
+                  <div class="be-row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+                    <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="admin-retry-pin-load">🔄 पुनः प्रयास करें</button>
+                    <button type="button" class="be-btn be-btn--sm" data-act="logout-keep-admin">लॉगआउट करें</button>
+                  </div>
+                </div>
+              `
               : !pinExists || resetMode
               ? `
                 <div class="be-alert be-alert--success" style="font-size:12px">

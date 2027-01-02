@@ -202,6 +202,7 @@ let ui = {
     lockedUntil: 0,
     resetMode: false,
     unlocked: false,
+    error: "",
   },
 };
 
@@ -237,17 +238,23 @@ function clearAdminTrustedDevice() {
   try { localStorage.removeItem(ADMIN_TRUSTED_KEY); } catch (_) {}
 }
 
-async function loadCloudAdminPinState() {
+async function loadCloudAdminPinState({ triggerStartRender = true } = {}) {
   if (!isCloudMode() || !canAccessAdmin(currentUser())) return;
   if (ui.adminPinState.loading) return;
   ui.adminPinState.loading = true;
-  renderApp();
+  ui.adminPinState.error = "";
+  if (triggerStartRender) renderApp();
+  let timeoutId = null;
   try {
-    const doc = await fbGetAdminSecurityDoc();
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error("Firebase सर्वर से कनेक्शन समय समाप्त हुआ। कृपया पुनः प्रयास करें।")), 10000);
+    });
+    const doc = await Promise.race([fbGetAdminSecurityDoc(), timeoutPromise]);
     ui.adminPinState.pinExists = Boolean(doc?.adminPinObj?.hash && doc?.adminPinObj?.salt);
     ui.adminPinState.pinObj = doc?.adminPinObj || null;
     ui.adminPinState.pinAttempts = Number(doc?.pinAttempts || 0);
     ui.adminPinState.lockedUntil = Number(doc?.lockedUntil || 0);
+    ui.adminPinState.error = "";
     ui.adminPinState.loaded = true;
     const trusted = readAdminTrustedDevice();
     const u = currentUser();
@@ -259,11 +266,17 @@ async function loadCloudAdminPinState() {
       ui.adminPinState.lockedUntil <= Date.now()
     ) {
       ui.adminPinState.unlocked = true;
+      const curS = getSession();
+      if (curS.screen === "adminlogin" && curS.view !== "admin") {
+        setAdminMod(curS.adminMod || "dashboard", {}, { pushHistory: false, replaceHistory: true, instant: true });
+      }
     }
   } catch (err) {
-    console.warn("loadCloudAdminPinState:", err?.message || err);
+    console.error("[BRAHMIN EKTA Admin PIN Load Error]", err?.message || err);
+    ui.adminPinState.error = String(err?.message || "Admin PIN स्थिति लोड करने में त्रुटि हुई।");
     ui.adminPinState.loaded = true;
   } finally {
+    if (timeoutId) clearTimeout(timeoutId);
     ui.adminPinState.loading = false;
     renderApp();
   }
@@ -448,12 +461,12 @@ async function triggerRealInstall() {
 function renderScreen(screen, params) {
   switch (screen) {
     case "splash": return renderSplash();
-    case "login": return renderLogin();
+    case "login": return renderLogin(params);
     case "pin": return renderPin(params);
     case "newpin": return renderNewPin(params);
     case "register": return renderRegister(params);
     case "upin": return renderUpdatePin();
-    case "adminlogin": return renderAdminLogin();
+    case "adminlogin": return renderAdminLogin(params);
     case "home": return renderHome({ slideIdx: ui.slideIdx, playingVideoId: ui.playingVideoId });
     case "listings": return renderListings(params, ui.playingVideoId);
     case "gallery": return renderGallery(params);
@@ -767,10 +780,11 @@ function renderApp() {
     s.screen = "home";
   }
   const isCloud = isCloudMode();
-  const view = canAccessAdmin(u) && s.view === "admin" ? "admin" : "user";
-  const needsAdminPinGate = Boolean(view === "admin" && isCloud && !ui.adminPinState.unlocked);
+  const isAdminPortalUser = Boolean(canAccessAdmin(u) && (s.view === "admin" || s.screen === "adminlogin"));
+  const view = isAdminPortalUser && (!isCloud || ui.adminPinState.unlocked) ? "admin" : (canAccessAdmin(u) && s.view === "admin" ? "admin" : "user");
+  const needsAdminPinGate = Boolean(isAdminPortalUser && isCloud && !ui.adminPinState.unlocked);
   if (needsAdminPinGate && !ui.adminPinState.loaded && !ui.adminPinState.loading) {
-    loadCloudAdminPinState();
+    Promise.resolve().then(() => loadCloudAdminPinState({ triggerStartRender: false }));
   }
   const isAdminRoute = view === "admin" || s.screen === "adminlogin";
   const showAdminDash = view === "admin" && !needsAdminPinGate;
@@ -910,7 +924,7 @@ document.addEventListener("click", async (e) => {
         ui.navHistory = [];
         ui.adminHistory = [];
         clearAdminTrustedDevice();
-        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false };
+        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false, error: "" };
         logout({ stayOnAdmin: true });
         toast("आप लॉगआउट हो गए। अब अधिकृत Admin खाते से लॉगिन करें।");
         break;
@@ -1107,7 +1121,7 @@ document.addEventListener("click", async (e) => {
         ui.navHistory = [];
         ui.adminHistory = [];
         clearAdminTrustedDevice();
-        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false };
+        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false, error: "" };
         logout();
         toast("आप सफलतापूर्वक लॉगआउट हो गए।");
         break;
@@ -1688,10 +1702,16 @@ document.addEventListener("click", async (e) => {
         ui.adminPinState.unlocked = false;
         ui.adminPinState.resetMode = false;
         ui.adminPinState.loaded = false;
-        await loadCloudAdminPinState();
+        ui.adminPinState.error = "";
+        await loadCloudAdminPinState({ triggerStartRender: true });
         toast(ui.adminPinState.pinExists ? "🛡️ पहचान सत्यापित! अब अपना 4-अंकीय Admin PIN दर्ज करें।" : "✅ पहचान सत्यापित! कृपया पहली बार अपना नया 4-अंकीय Admin PIN स्वयं सेट करें।");
         break;
       }
+      case "admin-retry-pin-load":
+        ui.adminPinState.loaded = false;
+        ui.adminPinState.error = "";
+        await loadCloudAdminPinState({ triggerStartRender: true });
+        break;
       case "admin-pin-reset": {
         const res = await fbSignInWithGoogle();
         if (!res?.emailVerified || !canAccessAdmin(res.profile)) {
@@ -2115,7 +2135,7 @@ document.addEventListener("submit", async (e) => {
         if (err) throw new Error(err);
         const pinObj = await hashPin(np);
         await fbSaveAdminPinHash({ mobile: APP_CONFIG.ADMIN_FIXED_MOBILE, pinObj });
-        ui.adminPinState = { loaded: true, loading: false, pinExists: true, pinObj, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: true };
+        ui.adminPinState = { loaded: true, loading: false, pinExists: true, pinObj, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: true, error: "" };
         saveAdminTrustedDevice(u, { unlocked: true });
         setAdminMod("dashboard");
         toast("🎉 आपका नया 4-अंकीय Admin PIN सुरक्षित सेव हो गया! Admin Console खुला।");
