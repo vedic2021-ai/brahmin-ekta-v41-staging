@@ -136,20 +136,25 @@ export function adminHeaderHtml({ view, isInstalled = false }) {
           <img class="be-admin-hdr__logo" src="${esc(logo)}" alt="BRAHMIN EKTA Admin" />
           <span class="be-admin-hdr__txt">
             <strong>BRAHMIN EKTA Admin</strong>
-            <small>A-to-Z प्रशासनिक नियंत्रण केंद्र (/#admin)</small>
+            <small>नियंत्रण केंद्र (/#admin)</small>
           </span>
         </button>
         <div class="be-admin-hdr__actions">
           ${
+            !isInstalled
+              ? `<button type="button" class="be-admin-hdr__btn is-install" id="adm-install-btn" data-act="pwa-install" title="Admin App को Home Screen पर Install करें">${icon("download", 14)} <span>INSTALL</span></button>`
+              : ``
+          }
+          <button type="button" class="be-admin-hdr__btn is-link" id="adm-access-link-btn" data-act="open-admin-access-link" title="सुरक्षित Admin Access Link Copy/Share करें">🔗 <span>Admin Link</span></button>
+          ${
             isAdm
               ? `
             <span class="be-admin-hdr__badge">${esc((u.adminRole || "admin").toUpperCase())}</span>
-            <button type="button" class="be-admin-hdr__btn" data-act="go-users-site">${icon("home", 15)} <span>User Website</span></button>
-            <button type="button" class="be-admin-hdr__btn is-danger" data-act="logout">${icon("logout", 15)} <span>लॉगआउट</span></button>
+            <button type="button" class="be-admin-hdr__btn" data-act="go-users-site">${icon("home", 14)} <span>User</span></button>
+            <button type="button" class="be-admin-hdr__btn is-danger" data-act="logout">${icon("logout", 14)} <span>लॉगआउट</span></button>
           `
               : `
-            <span class="be-admin-hdr__badge">RESTRICTED</span>
-            <button type="button" class="be-admin-hdr__btn" data-act="go-users-site">${icon("back", 15)} <span>Users Website</span></button>
+            <button type="button" class="be-admin-hdr__btn" data-act="go-users-site">${icon("back", 14)} <span>Users</span></button>
           `
           }
         </div>
@@ -414,13 +419,13 @@ export function postCardHtml(p, detail = false, playingVideoId = "") {
         ${videoBlock}
       </div>
       <div class="be-post__actions">
-        <button type="button" class="${liked ? "is-liked" : ""}" data-act="like-post" data-id="${esc(p.id)}">
-          ${icon("heart", 18, liked)} <span>${(p.likes || []).length}</span>
+        <button type="button" class="${liked ? "is-liked" : ""}" data-act="like-post" data-id="${esc(p.id)}" aria-label="लाइक">
+          ${icon("heart", 18, liked)} <span>${(p.likes || []).length} लाइक</span>
         </button>
-        <button type="button" data-act="open-post" data-id="${esc(p.id)}">
+        <button type="button" data-act="open-post" data-id="${esc(p.id)}" aria-label="कमेंट">
           ${icon("chat", 18)} <span>${visibleComments.length} कमेंट</span>
         </button>
-        <button type="button" data-act="share-post" data-id="${esc(p.id)}">
+        <button type="button" data-act="share-post" data-id="${esc(p.id)}" aria-label="शेयर">
           ${icon("share", 18)} <span>शेयर</span>
         </button>
         ${
@@ -713,14 +718,17 @@ export function listingDetailModalHtml(l) {
             <div class="be-stack-sm">
               ${
                 comments.length
-                  ? comments.map((c) => `<div class="be-comment"><div class="be-comment__head"><b>${esc(c.name)}</b><span>${new Date(c.createdAt).toLocaleString("en-IN")}</span></div><p style="font-size:13px">${esc(c.text)}</p></div>`).join("")
+                  ? comments.map((c) => {
+                      const canDel = Boolean(currentUser() && (canAccessAdmin(currentUser()) || c.userId === currentUser().id));
+                      return `<div class="be-comment"><div class="be-comment__head"><b>${esc(c.name)}</b><span>${new Date(c.createdAt).toLocaleString("en-IN")}${canDel ? ` · <button type="button" data-act="del-listing-cmt" data-lid="${esc(l.id)}" data-cid="${esc(c.id)}" style="border:0;background:none;color:#C82333;font-weight:700;cursor:pointer;padding:0 2px" title="कमेंट हटाएँ">🗑</button>` : ""}</span></div><p style="font-size:13px">${esc(c.text)}</p></div>`;
+                    }).join("")
                   : `<p class="be-hint">अभी कोई कमेंट नहीं है।</p>`
               }
             </div>
           </div>
         </div>
         <div class="be-modal__foot">
-          <button type="button" class="be-btn be-btn--sm" data-act="like-listing" data-id="${esc(l.id)}">${icon("heart", 14)} ${(l.likes || []).length} लाइक</button>
+          <button type="button" class="be-btn be-btn--sm ${currentUser() && (l.likes || []).includes(currentUser().id) ? "be-btn--primary" : ""}" data-act="like-listing" data-id="${esc(l.id)}">${icon("heart", 14)} ${(l.likes || []).length} लाइक</button>
           <button type="button" class="be-btn be-btn--sm" data-act="share-listing" data-id="${esc(l.id)}">${icon("share", 14)} शेयर</button>
           <button type="button" class="be-btn be-btn--maroon be-btn--sm" data-act="close-modal">बंद करें</button>
         </div>

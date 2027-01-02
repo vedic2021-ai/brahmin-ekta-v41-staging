@@ -87,6 +87,13 @@ export async function initFirebaseSpark(config = FIREBASE_WEB_CONFIG) {
   ]);
   const app = appMod.initializeApp(config);
   const auth = authMod.getAuth(app);
+  if (typeof authMod.setPersistence === "function" && authMod.browserLocalPersistence) {
+    try {
+      await authMod.setPersistence(auth, authMod.browserLocalPersistence);
+    } catch (err) {
+      console.warn("[BRAHMIN EKTA Auth Persistence]", err?.message || err);
+    }
+  }
   const databaseId = String(config.firestoreDatabaseId || "").trim() || "(default)";
   let db;
   try {
@@ -128,7 +135,7 @@ export async function fbGetUserProfile(uid) {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
-export async function fbRegisterUser({ mobile, pin, name, gotra, bloodGroup, location, wantsJoin = false }) {
+export async function fbRegisterUser({ mobile, pin, name, gotra, bloodGroup, bio = "", location, wantsJoin = false }) {
   const { auth, db, authMod, fsMod } = await initFirebaseSpark();
   const cleanM = String(mobile).replace(/\D/g, "").slice(-10);
   const email = mobileToAuthEmail(cleanM);
@@ -152,7 +159,7 @@ export async function fbRegisterUser({ mobile, pin, name, gotra, bloodGroup, loc
     officerNo: "",
     gotra: String(gotra || "").trim(),
     bloodGroup: String(bloodGroup || "").trim(),
-    bio: "",
+    bio: String(bio || "").trim().slice(0, 600),
     photo: "",
     location: {
       state: location?.state || "",
@@ -280,7 +287,7 @@ export function fbSubscribePublic({
         bumpMetric("reads", snap.size || 1);
         onPosts?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => logFsErr(err, "list", "posts")
     )
   );
   // Global public approved & published listings (Admin + Org + Approved User listings)
@@ -295,7 +302,7 @@ export function fbSubscribePublic({
         bumpMetric("reads", snap.size || 1);
         onListings?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => logFsErr(err, "list", "listings")
     )
   );
   _unsubs.push(
@@ -396,25 +403,25 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
       fsMod.onSnapshot(fsMod.collection(db, "users"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllUsers?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "users"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "leaderApps"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllLeaderApps?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "leaderApps"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "leaderRequests"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onLeaderRequests?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "leaderRequests"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "pinRequests"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onPinRequests?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "pinRequests"))
     );
     _unsubs.push(
       fsMod.onSnapshot(
@@ -423,7 +430,7 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
           bumpMetric("reads", snap.size || 1);
           handlers.onAuditLogs?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
-        () => {}
+        (err) => logFsErr(err, "list", "auditLogs")
       )
     );
     _unsubs.push(
@@ -433,45 +440,45 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
           bumpMetric("reads", snap.size || 1);
           handlers.onLoginLog?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
-        () => {}
+        (err) => logFsErr(err, "list", "loginLog")
       )
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "posts"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllPosts?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "posts"))
     );
     // Admin gets ALL listings (including pending & rejected user submissions!)
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "listings"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllListings?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "listings"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "appointmentLetters"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllAppointmentLetters?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "appointmentLetters"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "polls"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllPolls?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "polls"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "announcements"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllAnnouncements?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "announcements"))
     );
     _unsubs.push(
       fsMod.onSnapshot(fsMod.collection(db, "gallery"), (snap) => {
         bumpMetric("reads", snap.size || 1);
         handlers.onAllGallery?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {})
+      }, (err) => logFsErr(err, "list", "gallery"))
     );
   } else {
     _unsubs.push(
@@ -481,7 +488,7 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
           bumpMetric("reads", snap.size || 1);
           handlers.onMyLeaderApps?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
-        () => {}
+        (err) => logFsErr(err, "list", "leaderApps")
       )
     );
     // Normal users see their OWN pending/rejected listings alongside published public listings
@@ -492,7 +499,7 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
           bumpMetric("reads", snap.size || 1);
           handlers.onMyListings?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
-        () => {}
+        (err) => logFsErr(err, "list", "listings")
       )
     );
     // Normal users see their OWN issued/revoked appointment letters
@@ -503,7 +510,7 @@ export function fbSubscribeUser(uid, isAdmin, handlers = {}) {
           bumpMetric("reads", snap.size || 1);
           handlers.onMyAppointmentLetters?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
-        () => {}
+        (err) => logFsErr(err, "list", "appointmentLetters")
       )
     );
   }
@@ -597,6 +604,25 @@ export async function fbAddListingComment(listingId, comment) {
     createdAt: Number(comment.createdAt || Date.now()),
   };
   await fsMod.setDoc(fsMod.doc(db, "listings", listingId, "comments", comment.id), docData);
+  bumpMetric("writes", 1);
+}
+
+export async function fbSubscribeListingComments(listingId, onComments, isAdmin = false) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const q = isAdmin
+    ? fsMod.query(fsMod.collection(db, "listings", listingId, "comments"), fsMod.orderBy("createdAt", "asc"))
+    : fsMod.query(fsMod.collection(db, "listings", listingId, "comments"), fsMod.where("hidden", "==", false), fsMod.orderBy("createdAt", "asc"));
+  const unsub = fsMod.onSnapshot(q, (snap) => {
+    bumpMetric("reads", snap.size || 1);
+    onComments?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  }, (err) => logFsErr(err, "list", `listings/${listingId}/comments`));
+  _unsubs.push(unsub);
+  return unsub;
+}
+
+export async function fbDeleteListingComment(listingId, commentId) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.deleteDoc(fsMod.doc(db, "listings", listingId, "comments", commentId));
   bumpMetric("writes", 1);
 }
 

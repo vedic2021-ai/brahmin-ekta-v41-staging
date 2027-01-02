@@ -71,6 +71,8 @@ import {
   fbDeletePublicOfficer,
   fbCastPollVote,
   fbAddListingComment,
+  fbSubscribeListingComments,
+  fbDeleteListingComment,
   fbVerifyPublicCode,
   fbWriteAuditLog,
   fbSubmitPinResetRequest,
@@ -377,11 +379,25 @@ function bindCloudSubscriptions() {
       markSynced(); emit(true);
     },
     onListings: (list) => {
-      // Merge published public listings with any current user's pending/rejected own listings
-      const myOwn = (db.listings || []).filter((l) => l.authorId === session.userId && !(l.published && l.status === "approved"));
+      // Preserve loaded subcollection comments and never wipe Admin's pending/rejected queue!
+      const prevMap = new Map((db.listings || []).map((l) => [l.id, l.comments || []]));
+      const isAdm = canAccessAdmin(currentUser());
+      const keepExtra = (db.listings || []).filter((l) =>
+        isAdm
+          ? !(l.published && l.status === "approved")
+          : l.authorId === session.userId && !(l.published && l.status === "approved")
+      );
       const merged = new Map();
-      list.forEach((l) => merged.set(l.id, l));
-      myOwn.forEach((l) => { if (!merged.has(l.id)) merged.set(l.id, l); });
+      list.forEach((l) =>
+        merged.set(l.id, {
+          ...l,
+          likes: Array.isArray(l.likes) ? l.likes : [],
+          comments: Array.isArray(l.comments) && l.comments.length ? l.comments : (prevMap.get(l.id) || []),
+        })
+      );
+      keepExtra.forEach((l) => {
+        if (!merged.has(l.id)) merged.set(l.id, l);
+      });
       db.listings = [...merged.values()];
       markSynced(); emit(true);
     },
@@ -469,7 +485,15 @@ function bindCloudSubscriptions() {
           }));
           markSynced(); emit(true);
         },
-        onAllListings: (list) => { db.listings = list; markSynced(); emit(true); },
+        onAllListings: (list) => {
+          const prevMap = new Map((db.listings || []).map((l) => [l.id, l.comments || []]));
+          db.listings = list.map((l) => ({
+            ...l,
+            likes: Array.isArray(l.likes) ? l.likes : [],
+            comments: Array.isArray(l.comments) && l.comments.length ? l.comments : (prevMap.get(l.id) || []),
+          }));
+          markSynced(); emit(true);
+        },
         onAllAppointmentLetters: (list) => { db.appointmentLetters = list; markSynced(); emit(true); },
         onAllPolls: (list) => { db.polls = list; markSynced(); emit(true); },
         onAllAnnouncements: (list) => { db.announcements = list; markSynced(); emit(true); },
@@ -495,6 +519,37 @@ export function subscribePostComments(postId) {
     _commentSubs.delete(postId);
     reportCloudErr(err);
   });
+}
+
+export function subscribeListingComments(listingId) {
+  const key = `lst:${listingId}`;
+  if (!isCloudMode() || !listingId || _commentSubs.has(key)) return;
+  _commentSubs.add(key);
+  fbSubscribeListingComments(listingId, (comments) => {
+    const l = (db.listings || []).find((x) => x.id === listingId);
+    if (l) {
+      l.comments = comments;
+      markSynced(); emit(false);
+    }
+  }, canAccessAdmin(currentUser())).catch((err) => {
+    _commentSubs.delete(key);
+    reportCloudErr(err);
+  });
+}
+
+export function deleteListingComment(listingId, commentId) {
+  const l = (db.listings || []).find((x) => x.id === listingId);
+  if (!l || !Array.isArray(l.comments)) return;
+  const u = currentUser();
+  const c = l.comments.find((z) => z.id === commentId);
+  if (!c || !u) return;
+  if (!canAccessAdmin(u) && c.userId !== u.id) {
+    throw new Error("केवल Admin या कमेंट लिखने वाले सदस्य ही इसे हटा सकते हैं।");
+  }
+  l.comments = l.comments.filter((z) => z.id !== commentId);
+  if (isCloudMode()) runCloud(fbDeleteListingComment(listingId, commentId));
+  addAudit("लिस्टिंग कमेंट हटाया", `${listingId}/${commentId}`);
+  emit();
 }
 
 export function hasSuperAdmin() {
@@ -1090,7 +1145,7 @@ export async function loginWithPin(mobile, pin) {
   return u;
 }
 
-export async function registerUser({ mobile, name, gotra = "", bloodGroup = "", location = {}, pin, confirmPin, joinMembership = true, signOutAfter = false, securityQuestion = "", securityAnswer = "" }) {
+export async function registerUser({ mobile, name, gotra = "", bloodGroup = "", bio = "", location = {}, pin, confirmPin, joinMembership = true, signOutAfter = false, securityQuestion = "", securityAnswer = "" }) {
   const m = cleanMobile(mobile);
   if (!isValidMobile(m)) throw new Error("वैध 10-अंकीय WhatsApp मोबाइल नंबर दर्ज करें।");
   if (!String(name || "").trim() || name.trim().length < 2) throw new Error("कृपया अपना पूरा नाम दर्ज करें।");
@@ -1104,7 +1159,7 @@ export async function registerUser({ mobile, name, gotra = "", bloodGroup = "", 
 
   if (isCloudMode()) {
     try {
-      const res = await fbRegisterUser({ mobile: m, pin, name, gotra, bloodGroup, location, wantsJoin });
+      const res = await fbRegisterUser({ mobile: m, pin, name, gotra, bloodGroup, bio, location, wantsJoin });
       // Store question hint locally on this device (NEVER inside Firestore users/{uid} so rules stay strict!)
       if (sq && saHash) {
         try {
@@ -1162,7 +1217,7 @@ export async function registerUser({ mobile, name, gotra = "", bloodGroup = "", 
     memberSince: wantsJoin && autoApprove ? new Date().toLocaleDateString("en-IN") : "",
     gotra: String(gotra || "").trim(),
     bloodGroup: String(bloodGroup || "").trim(),
-    bio: "",
+    bio: String(bio || "").trim().slice(0, 600),
     photo: "",
     location: {
       state: location.state,
@@ -2203,10 +2258,13 @@ export function addListing(data) {
   return item;
 }
 
-export function submitUserListing({ listingType = "text", title = "", description = "", videoUrl = "", videoType = "", image = "" }) {
+export function submitUserListing({ listingType = "text", title = "", description = "", videoUrl = "", videoType = "" }) {
   const u = currentUser();
   if (!u) throw new Error("लिस्टिंग जमा करने के लिए पहले लॉगिन करें।");
-  const safeType = listingType === "video" ? "video" : listingType === "photo" ? "photo" : "text";
+  if (listingType === "photo") {
+    throw new Error("⛔ सामान्य यूज़र को लिस्टिंग में फ़ोटो अपलोड करने की अनुमति नहीं है। केवल TEXT या VIDEO LINK (YouTube/Facebook) सबमिट करें।");
+  }
+  const safeType = listingType === "video" ? "video" : "text";
   const cleanTitle = String(title || "").trim();
   const cleanDesc = String(description || "").trim();
   if (cleanTitle.length < 3) throw new Error("कृपया कम से कम 3 अक्षरों का स्पष्ट शीर्षक (Heading) लिखें।");
@@ -2214,7 +2272,6 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
     throw new Error("कृपया शीर्षक में केवल लिंक न डालें — स्पष्ट शीर्षक लिखें।");
   }
   if (!cleanDesc && safeType === "text") throw new Error("कृपया अपना संदेश / टेक्स्ट लिखें।");
-  if (safeType === "photo" && !image) throw new Error("कृपया फोटो लिस्टिंग के लिए इमेज अपलोड करें।");
   let finalVideoUrl = "";
   let finalVideoType = "";
   if (safeType === "video") {
@@ -2242,7 +2299,7 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
   const item = {
     id: uid("lst"),
     title: cleanTitle,
-    category: safeType === "video" ? "वीडियो लिस्टिंग" : safeType === "photo" ? "फ़ोटो लिस्टिंग" : "सदस्य संदेश",
+    category: safeType === "video" ? "वीडियो लिस्टिंग" : "सदस्य संदेश",
     subcategory: "",
     description: cleanDesc,
     contact: "",
@@ -2250,7 +2307,8 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
     priceOrTag: la ? "पदाधिकारी" : "सदस्य",
     listingType: safeType,
     aspectRatio: "16:9",
-    image: String(image || ""),
+    // STRICT Point 11: User listings NEVER carry an image!
+    image: "",
     videoUrl: finalVideoUrl,
     videoType: finalVideoType,
     docUrl: "",
@@ -2281,12 +2339,94 @@ export function submitUserListing({ listingType = "text", title = "", descriptio
   return item;
 }
 
+export async function submitUserListingAsync(payload) {
+  const u = currentUser();
+  if (!u) throw new Error("लिस्टिंग जमा करने के लिए पहले लॉगिन करें।");
+  if (payload?.listingType === "photo") {
+    throw new Error("⛔ सामान्य यूज़र को लिस्टिंग में फ़ोटो अपलोड करने की अनुमति नहीं है। केवल TEXT या VIDEO LINK सबमिट करें।");
+  }
+  const safeType = payload?.listingType === "video" ? "video" : "text";
+  const cleanTitle = String(payload?.title || "").trim();
+  const cleanDesc = String(payload?.description || "").trim();
+  if (cleanTitle.length < 3) throw new Error("कृपया कम से कम 3 अक्षरों का स्पष्ट शीर्षक (Heading) लिखें।");
+  if (/^https?:\/\//i.test(cleanTitle) && cleanTitle.split(/\s+/).length === 1) {
+    throw new Error("कृपया शीर्षक में केवल लिंक न डालें — स्पष्ट शीर्षक लिखें।");
+  }
+  if (!cleanDesc && safeType === "text") throw new Error("कृपया अपना संदेश / टेक्स्ट लिखें।");
+  let finalVideoUrl = "";
+  let finalVideoType = "";
+  if (safeType === "video") {
+    const vInfo = inspectVideoUrl(payload?.videoUrl || "");
+    if (!vInfo.valid) {
+      throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें (उदा. https://youtu.be/... या https://www.facebook.com/watch/?v=...)।");
+    }
+    finalVideoUrl = vInfo.normalizedUrl;
+    finalVideoType = vInfo.provider || String(payload?.videoType || "");
+  }
+  const dup = (db.listings || []).find(
+    (l) =>
+      l.sourceType === "user" &&
+      l.authorId === u.id &&
+      l.status === "pending" &&
+      String(l.title || "").trim().toLowerCase() === cleanTitle.toLowerCase() &&
+      String(l.videoUrl || "") === finalVideoUrl &&
+      l.listingType === safeType
+  );
+  if (dup) {
+    throw new Error("यह लिस्टिंग पहले से Admin Approval (Pending) कतार में जमा है — डुप्लिकेट नहीं बनाई गई।");
+  }
+  const la = approvedLeaderApp(u);
+  const now = Date.now();
+  const item = {
+    id: uid("lst"),
+    title: cleanTitle,
+    category: safeType === "video" ? "वीडियो लिस्टिंग" : "सदस्य संदेश",
+    subcategory: "",
+    description: cleanDesc,
+    contact: "",
+    location: formatLocation(u.location),
+    priceOrTag: la ? "पदाधिकारी" : "सदस्य",
+    listingType: safeType,
+    aspectRatio: "16:9",
+    image: "",
+    videoUrl: finalVideoUrl,
+    videoType: finalVideoType,
+    docUrl: "",
+    docLabel: "",
+    sourceType: "user",
+    isDemo: false,
+    authorId: u.id,
+    authorDisplayName: u.name,
+    authorRole: la ? la.designation.split("(")[0].trim() : "सदस्य",
+    createdByAdminId: "",
+    createdByAdminName: "",
+    createdByAdminRole: "",
+    status: "pending",
+    published: false,
+    active: true,
+    likes: [],
+    comments: [],
+    order: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (isCloudMode()) {
+    await fbPutDoc("listings", item.id, item);
+  }
+  db.listings.unshift(item);
+  db.listings.forEach((l, i) => { l.order = i + 1; });
+  addNotification("लिस्टिंग समीक्षाधीन", `आपकी लिस्टिंग "${item.title}" प्राप्त हो गई है। Admin स्वीकृति के बाद Home Page पर प्रकाशित होगी।`, `user:${u.id}`, "info");
+  emit();
+  return item;
+}
+
 export function updateListing(id, patch) {
   const x = db.listings.find((z) => z.id === id);
   if (!x) return;
-  Object.assign(x, patch, { updatedAt: Date.now() });
+  const fullPatch = { ...patch, updatedAt: Date.now() };
+  Object.assign(x, fullPatch);
   syncPhotoListingToGallery(x);
-  if (isCloudMode()) runCloud(fbPatchDoc("listings", id, patch));
+  if (isCloudMode()) runCloud(fbPatchDoc("listings", id, fullPatch));
   addAudit("लिस्टिंग अपडेट की", x.title || id);
   emit();
 }

@@ -478,6 +478,8 @@ service cloud.firestore {
           && request.resource.data.get('createdByAdminId', '') == ''
           && request.resource.data.get('createdByAdminName', '') == ''
           && request.resource.data.get('createdByAdminRole', '') == ''
+          && request.resource.data.get('listingType', 'text') in ['text', 'video']
+          && request.resource.data.get('image', '') == ''
           && request.resource.data.get('videoMode', '') == ''
           && request.resource.data.get('likes', []).size() == 0
           && request.resource.data.get('comments', []).size() == 0

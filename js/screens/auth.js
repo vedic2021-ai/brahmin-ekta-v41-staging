@@ -88,7 +88,13 @@ export function renderLogin(params = {}) {
 
           <button type="button" class="be-btn be-btn--sm be-btn--full" data-act="nav" data-screen="newpin" data-mobile="${esc(prefillMobile)}" style="border-style:dashed;color:#6B141E;font-weight:700">🔑 Forgot PIN? अपना PIN भूल गए?</button>
 
-          <button type="button" class="be-btn be-btn--gold-outline be-btn--sm be-btn--full" data-act="nav" data-screen="register">${icon("plus", 14)} नया पंजीकरण (Register)</button>
+          <button type="button" class="be-reg-highlight-box" data-act="nav" data-screen="register" data-testid="new-reg-highlight">
+            <span class="be-reg-highlight-box__icon">🚩</span>
+            <span class="be-reg-highlight-box__text">
+              <strong>नए यूजर हैं? यहाँ नया पंजीकरण करें।</strong>
+              <small>निःशुल्क सदस्यता · कुछ ही सेकंड में जुड़ें →</small>
+            </span>
+          </button>
 
           <p class="be-hint" style="font-size:11px;text-align:center;margin:0">
             🔒 आपका PIN सुरक्षित <b>PBKDF2-SHA256</b> से Hash होकर सेव होता है — Plain Text में कभी नहीं।
@@ -287,6 +293,24 @@ export function renderRegister(params = {}) {
               <small class="be-hint" style="font-size:10.5px">पहले से पंजीकृत नंबर से दोबारा नया अकाउंट नहीं बनेगा।</small>
             </div>
 
+            <div class="be-field">
+              <label for="reg-gotra">गोत्र (Gotra) *</label>
+              <input id="reg-gotra" name="gotra" list="reg-gotra-list" placeholder="उदा. भारद्वाज, कश्यप, वशिष्ठ, शांडिल्य..." required autocomplete="off" />
+              <datalist id="reg-gotra-list">
+                ${["भारद्वाज", "कश्यप", "वशिष्ठ", "विश्वामित्र", "गौतम", "अत्रि", "जमदग्नि", "शांडिल्य", "गर्ग", "पाराशर", "कौशिक", "भृगु", "वत्सा", "कौण्डिन्य", "अंगिरस", "मुद्गल", "उत्थ्य", "सांकृति", "हरित", "कपिल", "सूर्यध्वज", "सावर्णि"].map((g) => `<option value="${g}"></option>`).join("")}
+              </datalist>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin-top:5px;font-size:11.5px;color:#6B141E;cursor:pointer">
+                <input type="checkbox" id="reg-gotra-unknown" name="gotraUnknown" value="1" style="width:16px;height:16px;accent-color:#E86A17" />
+                <span>गोत्र ज्ञात नहीं है (स्वतः "ज्ञात नहीं" भरें)</span>
+              </label>
+            </div>
+
+            <div class="be-card be-card--warm be-stack-sm" style="padding:10px 12px">
+              <b style="color:#6B141E;font-size:12.5px">📍 निवास स्थान एवं वर्तमान पता *</b>
+              ${locationPickerHtml({ prefix: "regloc", value: draftLoc, required: true })}
+              <small class="be-hint" style="font-size:10px">नोट: राज्य, जिला एवं वर्तमान पता (शहर/ग्राम/वार्ड) भरना Membership ID Card के लिए आवश्यक है।</small>
+            </div>
+
             <div class="be-alert be-alert--info" style="font-size:11.5px;padding:9px 11px">
               <b>अपना याद रखने योग्य 4 अंकों का PIN बनाएं।</b>
               <span>कोई भी 4 अंक चुन सकते हैं — जैसे <b>2580</b>, <b>4729</b>, <b>1357</b> (केवल 4 संख्या 0–9, अक्षर या चिन्ह नहीं)।</span>
@@ -313,22 +337,19 @@ export function renderRegister(params = {}) {
             </div>
 
             <details class="be-auth-details">
-              <summary>वैकल्पिक जानकारी जोड़ें (गोत्र, रक्त समूह, पता) ▾</summary>
+              <summary>वैकल्पिक पारिवारिक / सामाजिक जानकारी (रक्त समूह, परिचय) ▾</summary>
               <div class="be-stack-sm" style="margin-top:10px">
-                <div class="be-grid-2">
-                  <div class="be-field">
-                    <label for="reg-gotra">गोत्र</label>
-                    <input id="reg-gotra" name="gotra" placeholder="उदा. भारद्वाज, कश्यप" />
-                  </div>
-                  <div class="be-field">
-                    <label for="reg-blood">रक्त समूह</label>
-                    <select id="reg-blood" name="bloodGroup">
-                      <option value="">— चुनें —</option>
-                      ${["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"].map((g) => `<option value="${g}">${g}</option>`).join("")}
-                    </select>
-                  </div>
+                <div class="be-field">
+                  <label for="reg-blood">रक्त समूह (Blood Group)</label>
+                  <select id="reg-blood" name="bloodGroup">
+                    <option value="">— चुनें —</option>
+                    ${["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"].map((g) => `<option value="${g}">${g}</option>`).join("")}
+                  </select>
                 </div>
-                ${locationPickerHtml({ prefix: "regloc", value: draftLoc, required: false })}
+                <div class="be-field">
+                  <label for="reg-bio">संक्षिप्त परिचय (Bio — वैकल्पिक)</label>
+                  <textarea id="reg-bio" name="bio" rows="2" maxlength="300" placeholder="आपका कार्य / समाज सेवा रुचि (वैकल्पिक)"></textarea>
+                </div>
               </div>
             </details>
 
@@ -395,6 +416,7 @@ export function renderAdminLogin(params = {}) {
 
   // Cloud Admin PIN gate state passed via params (from ui.adminPinState in app.js)
   const adminVerified = Boolean(cloud && u && canAccessAdmin(u));
+  const pinLoading = Boolean(params.loading || (adminVerified && !params.loaded));
   const pinExists = Boolean(params.pinExists);
   const resetMode = Boolean(params.resetMode);
   const lockedUntil = Number(params.lockedUntil || 0);
@@ -470,19 +492,27 @@ export function renderAdminLogin(params = {}) {
             ? !adminVerified
               ? `
                 <div class="be-alert be-alert--info" style="font-size:12px">
-                  <b>🔐 दो-स्तरीय सुरक्षित प्रवेश (Zero Unauthorized Hijack):</b>
-                  <span>कोई अजनबी व्यक्ति आपका Admin PIN पहले सेट न कर सके, इसके लिए पहले <b>Verified Admin Google खाते</b> से पहचान की पुष्टि करें — उसके तुरंत बाद आप अपना <b>4-Digit Admin PIN</b> स्वयं सेट या दर्ज कर सकेंगे।</span>
+                  <b>🔐 एक-बार डिवाइस पहचान सत्यापन (Trusted Session):</b>
+                  <span>पहली बार या लॉगआउट के बाद केवल एक बार <b>Verified Admin Google खाते</b> से पहचान सत्यापित करें। इसके बाद सामान्य Reload पर बार-बार Gmail अनुमोदन नहीं माँगा जाएगा — सीधे एकल 4-Digit PIN से प्रवेश मिलेगा।</span>
                 </div>
-                <button type="button" class="be-btn be-btn--maroon be-btn--full" data-act="google-admin-signin">${icon("shield", 18)} चरण 1: Admin पहचान सत्यापित करें (Google)</button>
+                <button type="button" class="be-btn be-btn--maroon be-btn--full" data-act="google-admin-signin">${icon("shield", 18)} Admin पहचान सत्यापित करें (Google)</button>
                 <div class="be-alert be-alert--success" style="font-size:11px">
                   <span>✅ कोई Temporary PIN नहीं · कोई Hardcoded पासवर्ड नहीं · 5 गलत प्रयासों पर 15-मिनट सुरक्षा लॉकआउट।</span>
+                </div>
+              `
+              : pinLoading
+              ? `
+                <div class="be-card be-card--warm" style="text-align:center;padding:24px 14px" data-admin-pin-loading="true">
+                  <div style="font-size:26px;margin-bottom:6px">🔐</div>
+                  <b style="color:#6B141E;font-size:14px">सुरक्षित Admin PIN स्थिति जाँची जा रही है…</b>
+                  <p class="be-hint" style="margin:6px 0 0;font-size:12px">कृपया कुछ क्षण प्रतीक्षा करें।</p>
                 </div>
               `
               : !pinExists || resetMode
               ? `
                 <div class="be-alert be-alert--success" style="font-size:12px">
                   <b>✅ Admin पहचान सत्यापित (${esc(u.email || u.name)})</b>
-                  <span>${resetMode ? "अब आप अपना नया 4-अंकीय सुरक्षा PIN रीसेट कर सकते हैं।" : "पहली बार प्रवेश के लिए अब अपना नया 4-अंकीय Admin PIN स्वयं सेट करें। आगे से यही PIN उपयोग होगा।"}</span>
+                  <span>${resetMode ? "अब आप अपना नया 4-अंकीय सुरक्षा PIN रीसेट कर सकते हैं।" : "पहली बार प्रवेश के लिए अब अपना नया 4-अंकीय Admin PIN स्वयं सेट करें। आगे से यही एकल PIN उपयोग होगा।"}</span>
                 </div>
                 <form class="be-stack-sm" data-form="admin-pin-setup">
                   <div class="be-grid-2">
@@ -501,28 +531,22 @@ export function renderAdminLogin(params = {}) {
                         <b>⛔ Admin PIN अस्थायी रूप से लॉक है</b>
                         <span>लगातार 5 गलत PIN प्रयासों के कारण <b>${formatLockRemaining(lockedUntil)}</b> का सुरक्षा लॉक सक्रिय है।</span>
                       </div>`
-                    : `<form class="be-stack-sm" data-form="admin-pin-unlock">
-                        <div class="be-field">
-                          <label for="adm-mob-ro">Admin Login Number (Fixed)</label>
-                          <input id="adm-mob-ro" name="mobile" type="tel" value="${esc(fixedMobile)}" readonly style="background:#f9f4eb;font-weight:800;color:#6B141E" />
-                        </div>
-                        ${pwdFieldHtml({ id: "adm-pin-cloud", name: "pin", label: "अपना 4-अंकीय Admin PIN दर्ज करें *", placeholder: "••••", minlength: "4", maxlength: "4", inputmode: "numeric", pattern: "[0-9]{4}", extraStyle: "text-align:center;font-size:24px;letter-spacing:0.4em;font-weight:900" })}
+                    : `<form class="be-stack-sm" data-form="admin-pin-unlock" data-admin-single-pin-form="true">
+                        <input type="hidden" name="mobile" value="${esc(fixedMobile)}" />
+                        ${pwdFieldHtml({ id: "adm-pin-cloud", name: "pin", label: "अपना 4-अंकीय Admin PIN दर्ज करें *", placeholder: "••••", minlength: "4", maxlength: "4", inputmode: "numeric", pattern: "[0-9]{4}", extraStyle: "text-align:center;font-size:26px;letter-spacing:0.42em;font-weight:900" })}
                         ${attemptsLeft < 5 ? `<small style="color:#B91C1C;font-weight:700">⚠️ शेष प्रयास: ${attemptsLeft}/5</small>` : ""}
-                        <button type="submit" class="be-btn be-btn--maroon be-btn--full">${icon("shield", 18)} Admin Console खोलें</button>
+                        <button type="submit" class="be-btn be-btn--maroon be-btn--full" style="font-size:15px">${icon("shield", 18)} LOGIN</button>
                       </form>`
                 }
-                <div class="be-row-between" style="flex-wrap:wrap;gap:6px">
-                  <button type="button" class="be-btn be-btn--sm" data-act="admin-pin-reset">🔑 PIN भूल गए / सुरक्षित रीसेट</button>
-                  <button type="button" class="be-btn be-btn--sm" data-act="logout-keep-admin">लॉगआउट</button>
+                <div class="be-row-between" style="flex-wrap:wrap;gap:6px;margin-top:4px">
+                  <button type="button" class="be-btn be-btn--sm" style="border:0;background:transparent;color:#7D595D;font-size:11.5px;padding:4px 6px" data-act="admin-pin-reset">PIN भूल गए?</button>
+                  <button type="button" class="be-btn be-btn--sm" style="border:0;background:transparent;color:#7D595D;font-size:11.5px;padding:4px 6px" data-act="logout-keep-admin">अन्य Admin खाते से</button>
                 </div>
               `
-            : `<form class="be-stack-sm" data-form="admin-login">
-                <div class="be-field">
-                  <label for="adm-mobile">Admin मोबाइल नंबर (Fixed)</label>
-                  <input id="adm-mobile" name="mobile" type="tel" value="${esc(fixedMobile)}" readonly style="background:#f9f4eb;font-weight:800;color:#6B141E" />
-                </div>
-                ${pwdFieldHtml({ id: "adm-pin", name: "pin", label: "सुरक्षा 4-अंकीय PIN *", placeholder: "••••", minlength: "4", maxlength: "4", inputmode: "numeric", pattern: "[0-9]{4}", extraStyle: "text-align:center;font-size:22px;letter-spacing:0.35em;font-weight:900" })}
-                <button type="submit" class="be-btn be-btn--maroon be-btn--full">${icon("shield", 18)} Admin Console खोलें</button>
+            : `<form class="be-stack-sm" data-form="admin-login" data-admin-single-pin-form="true">
+                <input type="hidden" name="mobile" value="${esc(fixedMobile)}" />
+                ${pwdFieldHtml({ id: "adm-pin", name: "pin", label: "अपना 4-अंकीय Admin PIN दर्ज करें *", placeholder: "••••", minlength: "4", maxlength: "4", inputmode: "numeric", pattern: "[0-9]{4}", extraStyle: "text-align:center;font-size:24px;letter-spacing:0.38em;font-weight:900" })}
+                <button type="submit" class="be-btn be-btn--maroon be-btn--full" style="font-size:15px">${icon("shield", 18)} LOGIN</button>
               </form>`
         }
         <button type="button" class="be-btn be-btn--full" data-act="go-users-site">${icon("back", 16)} मुख्य Users वेबसाइट पर वापस जाएँ</button>

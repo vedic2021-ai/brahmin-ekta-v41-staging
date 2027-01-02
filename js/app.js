@@ -96,8 +96,11 @@ import {
   resetHistoryDepth,
   addListing,
   submitUserListing,
+  submitUserListingAsync,
   toggleListingLike,
   addListingComment,
+  subscribeListingComments,
+  deleteListingComment,
   saveMainOffice,
   toggleMainOffice,
   addPoll,
@@ -202,10 +205,43 @@ let ui = {
   },
 };
 
+const ADMIN_TRUSTED_KEY = "be_admin_trusted_v1";
+
+function saveAdminTrustedDevice(user, { unlocked = false } = {}) {
+  try {
+    const now = Date.now();
+    const payload = {
+      mobile: APP_CONFIG.ADMIN_FIXED_MOBILE || "8328891527",
+      email: String(user?.email || "").toLowerCase(),
+      verifiedAt: now,
+      trustedUntil: now + 30 * 24 * 3600 * 1000,
+      unlockedUntil: unlocked ? now + 12 * 3600 * 1000 : 0,
+    };
+    localStorage.setItem(ADMIN_TRUSTED_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+function readAdminTrustedDevice() {
+  try {
+    const raw = localStorage.getItem(ADMIN_TRUSTED_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (!obj || Number(obj.trustedUntil || 0) <= Date.now()) return null;
+    return obj;
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearAdminTrustedDevice() {
+  try { localStorage.removeItem(ADMIN_TRUSTED_KEY); } catch (_) {}
+}
+
 async function loadCloudAdminPinState() {
   if (!isCloudMode() || !canAccessAdmin(currentUser())) return;
   if (ui.adminPinState.loading) return;
   ui.adminPinState.loading = true;
+  renderApp();
   try {
     const doc = await fbGetAdminSecurityDoc();
     ui.adminPinState.pinExists = Boolean(doc?.adminPinObj?.hash && doc?.adminPinObj?.salt);
@@ -213,6 +249,17 @@ async function loadCloudAdminPinState() {
     ui.adminPinState.pinAttempts = Number(doc?.pinAttempts || 0);
     ui.adminPinState.lockedUntil = Number(doc?.lockedUntil || 0);
     ui.adminPinState.loaded = true;
+    const trusted = readAdminTrustedDevice();
+    const u = currentUser();
+    if (
+      ui.adminPinState.pinExists &&
+      trusted &&
+      trusted.email === String(u?.email || "").toLowerCase() &&
+      Number(trusted.unlockedUntil || 0) > Date.now() &&
+      ui.adminPinState.lockedUntil <= Date.now()
+    ) {
+      ui.adminPinState.unlocked = true;
+    }
   } catch (err) {
     console.warn("loadCloudAdminPinState:", err?.message || err);
     ui.adminPinState.loaded = true;
@@ -580,6 +627,42 @@ function renderModal() {
         </div>
       </div>
     `;
+  } else if (ui.modal.type === "admin-access-link") {
+    const baseUrl = (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null")
+      ? `${window.location.origin}${window.location.pathname}`
+      : "https://vedic2021-ai.github.io/brahmin-ekta-v41-staging/";
+    const cleanBase = baseUrl.endsWith("/") ? baseUrl : baseUrl.replace(/index\.html$/i, "");
+    const adminUrl = `${cleanBase}#admin`;
+    const userUrl = cleanBase;
+    root.innerHTML = `
+      <div class="be-modal-backdrop" data-act="close-modal">
+        <div class="be-modal" role="dialog" aria-modal="true" aria-label="Admin Access Link" style="max-width:460px" data-stop-prop>
+          <div class="be-modal__head">
+            <h3>🔗 अलग Admin Access Link</h3>
+            <button type="button" class="be-modal__close" data-act="close-modal">×</button>
+          </div>
+          <div class="be-modal__body be-stack-sm">
+            <div class="be-alert be-alert--info" style="font-size:12px">
+              <b>🛡️ सुरक्षा नोट:</b>
+              <span>यह केवल Admin Panel का अलग Direct URL है। इसे खोलने पर भी <b>Verified Admin पहचान व आपका 4-Digit Admin PIN</b> आवश्यक रहेगा — किसी सामान्य यूज़र को प्रवेश नहीं मिलेगा।</span>
+            </div>
+            <div class="be-field">
+              <label>Admin Access Link (अलग URL):</label>
+              <div style="font-size:12.5px;background:#FFF4E4;border:1.5px solid #D4AF37;border-radius:10px;padding:10px;word-break:break-all;font-weight:700;color:#6B141E" data-admin-access-url="${esc(adminUrl)}">${esc(adminUrl)}</div>
+            </div>
+            <div class="be-field">
+              <label>सामान्य User Panel Link (तुलना हेतु):</label>
+              <div style="font-size:11.5px;background:#F8FAFC;border:1px solid var(--be-border);border-radius:8px;padding:8px;word-break:break-all;color:#475569">${esc(userUrl)}</div>
+            </div>
+          </div>
+          <div class="be-modal__foot">
+            <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="copy-admin-access-link" data-url="${esc(adminUrl)}">📋 कॉपी करें</button>
+            <button type="button" class="be-btn be-btn--green be-btn--sm" data-act="share-admin-access-link" data-url="${esc(adminUrl)}">📲 शेयर करें</button>
+            <button type="button" class="be-btn be-btn--sm" data-act="close-modal">बंद करें</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 }
 
@@ -826,6 +909,7 @@ document.addEventListener("click", async (e) => {
       case "logout-keep-admin":
         ui.navHistory = [];
         ui.adminHistory = [];
+        clearAdminTrustedDevice();
         ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false };
         logout({ stayOnAdmin: true });
         toast("आप लॉगआउट हो गए। अब अधिकृत Admin खाते से लॉगिन करें।");
@@ -1022,6 +1106,7 @@ document.addEventListener("click", async (e) => {
       case "logout":
         ui.navHistory = [];
         ui.adminHistory = [];
+        clearAdminTrustedDevice();
         ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false };
         logout();
         toast("आप सफलतापूर्वक लॉगआउट हो गए।");
@@ -1090,7 +1175,10 @@ document.addEventListener("click", async (e) => {
       case "share-post": {
         const p = db.posts.find((x) => x.id === btn.dataset.id);
         if (p) {
-          const shareUrl = getOfficialShareUrl(db);
+          const base = (window.location?.origin && window.location.origin !== "null" && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(window.location.origin))
+            ? `${window.location.origin}${window.location.pathname}`
+            : getOfficialShareUrl(db);
+          const shareUrl = `${base}#post?id=${encodeURIComponent(p.id)}`;
           const siteName = db.settings.appName || "ब्राह्मण एकता";
           const text = `🚩 ${p.title}\n${String(p.body || "").slice(0, 140)}...\n— ${siteName}\n${shareUrl}`;
           if (navigator.share) {
@@ -1278,9 +1366,42 @@ document.addEventListener("click", async (e) => {
         toast("सदस्य सूची CSV डाउनलोड हुई!");
         break;
       // ---- v4.1.0 USER & ADMIN ACTIONS ----
+      case "open-admin-access-link":
+        openModal({ type: "admin-access-link" });
+        break;
+      case "copy-admin-access-link": {
+        const url = btn.dataset.url || `${window.location.origin}${window.location.pathname}#admin`;
+        const ok = await copyTextReliable(url);
+        toast(ok ? "✅ अलग Admin Access Link कॉपी हो गया!" : "कॉपी नहीं हो सका — ऊपर से मैनुअल कॉपी करें।");
+        break;
+      }
+      case "share-admin-access-link": {
+        const url = btn.dataset.url || `${window.location.origin}${window.location.pathname}#admin`;
+        const text = `🛡️ BRAHMIN EKTA Admin Console Access Link (PIN व सत्यापन आवश्यक):\n${url}`;
+        if (navigator.share) {
+          try { await navigator.share({ title: "BRAHMIN EKTA Admin Link", text, url }); toast("Admin Link शेयर किया गया!"); break; } catch (err) { if (err?.name === "AbortError") break; }
+        }
+        const ok = await copyTextReliable(text);
+        toast(ok ? "✅ Admin Link व संदेश कॉपी हो गया!" : "कॉपी नहीं हो सका।");
+        break;
+      }
       case "open-listing": {
         const l = (db.listings || []).find((x) => x.id === btn.dataset.id);
-        if (l) openModal({ type: "listing", data: l });
+        if (l) {
+          subscribeListingComments(l.id);
+          openModal({ type: "listing", data: l });
+        }
+        break;
+      }
+      case "del-listing-cmt": {
+        if (confirm("क्या आप यह कमेंट हटाना चाहते हैं?")) {
+          deleteListingComment(btn.dataset.lid, btn.dataset.cid);
+          if (ui.modal?.type === "listing" && ui.modal.data?.id === btn.dataset.lid) {
+            ui.modal.data = getDb().listings.find((x) => x.id === btn.dataset.lid) || ui.modal.data;
+            renderModal();
+          }
+          toast("कमेंट हटाया गया।");
+        }
         break;
       }
       case "open-gallery-img": {
@@ -1563,6 +1684,7 @@ document.addEventListener("click", async (e) => {
         if (!res?.emailVerified) throw new Error("⛔ Admin लॉगिन के लिए Verified Google ईमेल अनिवार्य है।");
         if (!canAccessAdmin(res.profile)) throw new Error(`⛔ केवल अधिकृत Admin नंबर (${APP_CONFIG.ADMIN_FIXED_MOBILE_DISPLAY}) एवं Verified Admin खाते को ही अनुमति है।`);
         setCloudSessionUser(res.profile, "admin");
+        saveAdminTrustedDevice(res.profile, { unlocked: false });
         ui.adminPinState.unlocked = false;
         ui.adminPinState.resetMode = false;
         ui.adminPinState.loaded = false;
@@ -1593,7 +1715,10 @@ document.addEventListener("click", async (e) => {
       case "share-listing": {
         const l = (db.listings || []).find((x) => x.id === btn.dataset.id);
         if (l) {
-          const shareUrl = getOfficialShareUrl(db);
+          const base = (window.location?.origin && window.location.origin !== "null" && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(window.location.origin))
+            ? `${window.location.origin}${window.location.pathname}`
+            : getOfficialShareUrl(db);
+          const shareUrl = `${base}#listing?id=${encodeURIComponent(l.id)}`;
           const siteName = db.settings.appName || "ब्राह्मण एकता";
           const text = `🚩 ${l.title}\n${String(l.description || "").slice(0, 140)}\n— ${siteName}\n${shareUrl}`;
           if (navigator.share) {
@@ -1630,7 +1755,7 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "adm-approve-listing":
-        updateListing(btn.dataset.id, { status: "approved", published: true });
+        updateListing(btn.dataset.id, { status: "approved", published: true, active: true });
         toast("✅ लिस्टिंग Approve एवं Live Publish हो गई!");
         break;
       case "adm-quick-appoint":
@@ -1781,6 +1906,22 @@ document.addEventListener("change", (e) => {
       if (statusEl) { statusEl.style.display = "block"; statusEl.style.color = "#147A46"; statusEl.textContent = `✅ फ़ोटो तैयार (${formatBytes(file.size)}) — 'परिवर्तन सुरक्षित करें' दबाएँ।`; }
     };
     reader.readAsDataURL(file);
+    return;
+  }
+
+  // Gotra Unknown checkbox toggle in Registration form (Point 2)
+  if (e.target.id === "reg-gotra-unknown") {
+    const gInp = document.getElementById("reg-gotra");
+    if (gInp) {
+      if (e.target.checked) {
+        gInp.dataset.prevGotra = gInp.value !== "ज्ञात नहीं" ? gInp.value : "";
+        gInp.value = "ज्ञात नहीं";
+        gInp.readOnly = true;
+      } else {
+        gInp.readOnly = false;
+        gInp.value = gInp.dataset.prevGotra || "";
+      }
+    }
     return;
   }
 
@@ -1975,6 +2116,7 @@ document.addEventListener("submit", async (e) => {
         const pinObj = await hashPin(np);
         await fbSaveAdminPinHash({ mobile: APP_CONFIG.ADMIN_FIXED_MOBILE, pinObj });
         ui.adminPinState = { loaded: true, loading: false, pinExists: true, pinObj, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: true };
+        saveAdminTrustedDevice(u, { unlocked: true });
         setAdminMod("dashboard");
         toast("🎉 आपका नया 4-अंकीय Admin PIN सुरक्षित सेव हो गया! Admin Console खुला।");
         break;
@@ -2005,6 +2147,7 @@ document.addEventListener("submit", async (e) => {
         ui.adminPinState.pinAttempts = 0;
         ui.adminPinState.lockedUntil = 0;
         ui.adminPinState.unlocked = true;
+        saveAdminTrustedDevice(u, { unlocked: true });
         await fbUpdateAdminPinLock({ pinAttempts: 0, lockedUntil: 0 }).catch(() => {});
         setAdminMod("dashboard");
         toast("🛡️ Admin Console में स्वागत है!");
@@ -2027,11 +2170,16 @@ document.addEventListener("submit", async (e) => {
       case "register": {
         const location = readLocationFromForm(form, "regloc");
         const consent = Boolean(form.querySelector('[name="welcomeConsent"]')?.checked);
+        const gotraUnknown = Boolean(form.querySelector('[name="gotraUnknown"]')?.checked);
+        const gotraVal = gotraUnknown ? "ज्ञात नहीं" : String(fd.get("gotra") || "").trim();
+        if (!gotraVal) throw new Error("कृपया अपना गोत्र दर्ज करें या 'गोत्र ज्ञात नहीं है' पर टिक करें।");
+        if (!location.state || !location.district) throw new Error("कृपया अपना राज्य और जिला चुनें।");
         const created = await registerUser({
           mobile: fd.get("mobile"),
           name: fd.get("name"),
-          gotra: fd.get("gotra"),
+          gotra: gotraVal,
           bloodGroup: fd.get("bloodGroup"),
+          bio: fd.get("bio"),
           location,
           pin: fd.get("pin"),
           confirmPin: fd.get("confirmPin"),
@@ -2620,33 +2768,32 @@ document.addEventListener("submit", async (e) => {
       // ---- v4.1.2 NEW FORM HANDLERS ----
       case "user-submit-listing": {
         const rawType = String(fd.get("listingType") || "text");
-        const listingType = rawType === "video" ? "video" : rawType === "photo" ? "photo" : "text";
+        if (rawType === "photo") {
+          throw new Error("⛔ सामान्य यूज़र को लिस्टिंग में फ़ोटो अपलोड करने की अनुमति नहीं है। केवल TEXT या VIDEO LINK सबमिट करें।");
+        }
+        const listingType = rawType === "video" ? "video" : "text";
         const vUrlRaw = String(fd.get("videoUrl") || "").trim();
         const vInfo = listingType === "video" ? inspectVideoUrl(vUrlRaw) : null;
         if (listingType === "video" && !vInfo?.valid) {
           throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें (उदा. https://youtu.be/... या https://www.facebook.com/watch/?v=...)।");
         }
-        let image = "";
-        const imgFile = form.querySelector('[name="imageFile"]')?.files?.[0];
-        if (imgFile) {
-          const up = await uploadImageWithGuard(imgFile, { ...(db.settings.uploadCfg || {}), maxBytes: 5 * 1024 * 1024 }, (used) => mutate((d) => { d.settings.uploadCfg.usedMbThisMonth = used; }));
-          image = up.url;
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          await submitUserListingAsync({
+            listingType,
+            title: fd.get("title"),
+            description: fd.get("description"),
+            videoUrl: listingType === "video" ? vInfo.normalizedUrl : "",
+            videoType: listingType === "video" ? vInfo.provider : "",
+          });
+          ui.createDraft = { title: "", description: "", videoUrl: "" };
+          toast("✅ लिस्टिंग सुरक्षित रूप से सेव हुई! Admin Approval (Pending) के बाद सार्वजनिक होगी।");
+          form.reset();
+          navigate("create", { type: listingType });
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
         }
-        if (listingType === "photo" && !image) {
-          throw new Error("कृपया फोटो लिस्टिंग के लिए इमेज अपलोड करें।");
-        }
-        submitUserListing({
-          listingType,
-          title: fd.get("title"),
-          description: fd.get("description"),
-          videoUrl: listingType === "video" ? vInfo.normalizedUrl : "",
-          videoType: listingType === "video" ? vInfo.provider : "",
-          image,
-        });
-        ui.createDraft = { title: "", description: "", videoUrl: "" };
-        toast("✅ लिस्टिंग सबमिट हुई! Admin Approval (Pending) के बाद सार्वजनिक होगी।");
-        form.reset();
-        navigate("create", { type: listingType });
         break;
       }
       case "adm-save-appt": {
@@ -2994,9 +3141,29 @@ async function boot() {
       return;
     }
 
-    // 4. Post detail deep route (#post/<id>)
-    if (path.startsWith("post/")) {
-      const postId = decodeURIComponent(path.slice(5).split("/")[0] || "");
+    // 4. Listing deep route (#listing?id=<id> or #listing/<id>)
+    if (path === "listing" || path.startsWith("listing/")) {
+      const lstId = decodeURIComponent((path.startsWith("listing/") ? path.slice(8).split("/")[0] : query.get("id")) || "");
+      if (!u) {
+        navigate("login", {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
+        return;
+      }
+      navigate("listings", {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
+      if (lstId) {
+        const found = (getDb().listings || []).find((x) => x.id === lstId);
+        if (found) {
+          subscribeListingComments(found.id);
+          openModal({ type: "listing", data: found });
+        } else {
+          toast("लिस्टिंग लोड हो रही है या उपलब्ध नहीं है।");
+        }
+      }
+      return;
+    }
+
+    // 4b. Post detail deep route (#post/<id> or #post?id=<id>)
+    if (path.startsWith("post/") || (path === "post" && query.get("id"))) {
+      const postId = decodeURIComponent((path.startsWith("post/") ? path.slice(5).split("/")[0] : query.get("id")) || "");
       if (!u) {
         navigate("login", {}, "user", { pushHistory: false, replaceHistory: isInitial, instant: true });
         return;

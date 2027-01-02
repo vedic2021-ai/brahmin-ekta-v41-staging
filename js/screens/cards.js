@@ -34,9 +34,52 @@ export function renderRoleHelp(kind = "member") {
   `;
 }
 
+export function getProfileCompletionStatus(u) {
+  const checks = [
+    { key: "name", label: "पूरा नाम", ok: Boolean(String(u?.name || "").trim().length >= 2) },
+    { key: "mobile", label: "WhatsApp मोबाइल नंबर", ok: Boolean(String(u?.mobile || "").replace(/\D/g, "").length >= 10) },
+    { key: "gotra", label: "गोत्र (Gotra)", ok: Boolean(String(u?.gotra || "").trim()) },
+    { key: "state", label: "राज्य व जिला", ok: Boolean(String(u?.location?.state || "").trim() && String(u?.location?.district || "").trim()) },
+    { key: "address", label: "वर्तमान पता", ok: Boolean(String(u?.location?.localArea || "").trim() || String(u?.location?.block || "").trim()) },
+    { key: "photo", label: "प्रोफ़ाइल फ़ोटो", ok: Boolean(String(u?.photo || "").trim()) },
+  ];
+  const missing = checks.filter((c) => !c.ok);
+  return { complete: missing.length === 0, checks, missing };
+}
+
 export function renderIdCard() {
   const u = currentUser();
   if (!isMember(u)) return renderRoleHelp("member");
+  const comp = getProfileCompletionStatus(u);
+  if (!comp.complete) {
+    return `
+      <div class="be-stack" data-screen="idcard" data-idcard-locked="true">
+        ${backBar("profile", "प्रोफ़ाइल पर वापस")}
+        <div class="be-card be-card--warm" style="text-align:center;padding:24px 16px">
+          <img src="${esc(brandLogoUrl())}" width="68" height="68" alt="ब्राह्मण एकता" style="margin:0 auto 10px;border-radius:50%;border:3px solid #D4AF37;object-fit:cover" />
+          <span class="be-chip be-chip--gold" style="margin-bottom:8px">🪪 MEMBERSHIP ID CARD लॉक है</span>
+          <h2 style="color:#6B141E;font-size:17px;line-height:1.45;margin:4px 0 8px">प्रोफ़ाइल पूरा करना आवश्यक है</h2>
+          <p style="font-size:13.5px;font-weight:700;color:#4A0B13;margin:0 auto 12px;max-width:380px">
+            कृपया पहले अपनी प्रोफाइल पूरी जानकारी और फोटो के साथ भरें। इसके बाद आपका Membership ID Card उपलब्ध होगा।
+          </p>
+          <div class="be-profile-gate-list">
+            ${comp.checks
+              .map(
+                (c) => `<div class="be-profile-gate-item ${c.ok ? "is-done" : "is-miss"}">
+                  <span>${c.ok ? "✅" : "⚠️"} ${esc(c.label)}</span>
+                  <small>${c.ok ? "पूर्ण" : "बाकी"}</small>
+                </div>`
+              )
+              .join("")}
+          </div>
+          <div class="be-row" style="justify-content:center;flex-wrap:wrap;gap:8px">
+            <button type="button" class="be-btn be-btn--primary" data-act="nav" data-screen="editprofile">${icon("edit", 16)} प्रोफ़ाइल पूरा करें →</button>
+            <button type="button" class="be-btn" data-act="nav" data-screen="home">होम पर जाएँ</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
   const la = approvedLeaderApp(u);
   return `
     <div class="be-stack" data-screen="idcard">

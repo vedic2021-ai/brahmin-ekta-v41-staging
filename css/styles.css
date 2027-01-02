@@ -3680,3 +3680,87 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
   font-size: 10px;
   color: #6B5344;
 }
+
+/* ============================================================================
+   v4.5.0-community — Registration Highlight CTA, Profile Gate & Admin Tools
+   ============================================================================ */
+@keyframes beRegCtaPulse {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    box-shadow: 0 8px 20px rgba(232, 106, 23, 0.28), 0 0 0 0 rgba(212, 175, 55, 0.45);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.012);
+    box-shadow: 0 12px 26px rgba(107, 20, 30, 0.32), 0 0 0 6px rgba(212, 175, 55, 0);
+  }
+}
+.be-reg-highlight-box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 2px solid #D4AF37;
+  background: linear-gradient(135deg, #FFF3D1 0%, #FFE2A8 48%, #FFD28A 100%);
+  color: #4A0B13;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  animation: beRegCtaPulse 2.4s ease-in-out infinite;
+  transition: filter 0.18s ease;
+}
+.be-reg-highlight-box:hover { filter: brightness(1.03); }
+.be-reg-highlight-box__txt { display: grid; gap: 2px; min-width: 0; }
+.be-reg-highlight-box__txt b { font-size: 14.5px; line-height: 1.3; color: #6B141E; }
+.be-reg-highlight-box__txt small { font-size: 11px; font-weight: 700; color: #9A3412; }
+.be-reg-highlight-box__arrow {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #6B141E;
+  color: #FDE68A;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.be-profile-gate-list {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  margin: 12px auto 16px;
+  max-width: 360px;
+}
+.be-profile-gate-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #E5D5C5;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.be-profile-gate-item.is-done { border-color: #86EFAC; background: #F0FDF4; color: #166534; }
+.be-profile-gate-item.is-miss { border-color: #FCA5A5; background: #FEF2F2; color: #991B1B; }
+.be-admin-hdr__btn.is-install {
+  background: linear-gradient(135deg, #FDE68A, #D4AF37);
+  color: #4A0B13;
+  border-color: #FDE68A;
+  font-weight: 800;
+}
+.be-admin-hdr__btn.is-link {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFF7E8;
+  border-color: rgba(253, 230, 138, 0.55);
+}
+.be-admin-hdr__actions { flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+@media (prefers-reduced-motion: reduce) {
+  .be-reg-highlight-box { animation: none; }
+}

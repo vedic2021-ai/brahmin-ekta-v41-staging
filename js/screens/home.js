@@ -547,7 +547,7 @@ export function renderPostDetail(params = {}, playingVideoId = "") {
 export function renderCreatePost(params = {}, draft = {}) {
   const u = currentUser();
   const db = getDb();
-  const activeTab = params.type === "video" ? "video" : params.type === "photo" ? "photo" : "text";
+  const activeTab = params.type === "video" ? "video" : "text";
   const draftTitle = String(draft?.title ?? "");
   const draftDesc = String(draft?.description ?? "");
   const draftVideoUrl = String(draft?.videoUrl ?? "");
@@ -558,20 +558,19 @@ export function renderCreatePost(params = {}, draft = {}) {
       <div class="be-card be-card--warm">
         <h2 class="be-card__title">${icon("plus", 20)} LIST YOUR LISTING — नई लिस्टिंग सबमिट करें</h2>
         <div class="be-alert be-alert--info" style="margin-bottom:12px">
-          <span>ℹ️ आप <b>TEXT</b>, <b>VIDEO LINK (YouTube / Facebook)</b> या <b>PHOTO LISTING</b> भेज सकते हैं। आपकी लिस्टिंग पहले <b>Admin Approval (Pending)</b> में जाएगी और स्वीकृति के बाद ही सार्वजनिक रूप से दिखाई देगी।</span>
+          <span>ℹ️ आप केवल <b>TEXT</b> या <b>VIDEO LINK (YouTube / Facebook)</b> लिस्टिंग सबमिट कर सकते हैं। आपकी लिस्टिंग पहले <b>Admin Approval (Pending)</b> में जाएगी और स्वीकृति के बाद ही सार्वजनिक रूप से दिखाई देगी।<br/><b>नोट:</b> लिस्टिंग में फ़ोटो जोड़ने/बदलने का अधिकार केवल Admin के पास सुरक्षित है।</span>
         </div>
 
         <div class="be-tabs" style="margin-bottom:14px" role="tablist" aria-label="लिस्टिंग प्रकार">
           <button type="button" class="be-tab ${activeTab === "text" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="text" role="tab" aria-selected="${activeTab === "text"}">📝 TEXT</button>
           <button type="button" class="be-tab ${activeTab === "video" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="video" role="tab" aria-selected="${activeTab === "video"}">▶️ VIDEO LINK</button>
-          <button type="button" class="be-tab ${activeTab === "photo" ? "is-active" : ""}" data-act="nav" data-screen="create" data-listing-type="photo" role="tab" aria-selected="${activeTab === "photo"}">📸 PHOTO</button>
         </div>
 
         <form class="be-stack-sm" data-form="user-submit-listing">
           <input type="hidden" name="listingType" value="${activeTab}" />
           <div class="be-field">
             <label for="ul-title">शीर्षक (Heading) *</label>
-            <input id="ul-title" name="title" value="${esc(draftTitle)}" placeholder="${activeTab === "video" ? "वीडियो का स्पष्ट शीर्षक लिखें..." : activeTab === "photo" ? "फ़ोटो का स्पष्ट शीर्षक लिखें..." : "अपनी लिस्टिंग का शीर्षक लिखें..."}" required minlength="3" maxlength="140" />
+            <input id="ul-title" name="title" value="${esc(draftTitle)}" placeholder="${activeTab === "video" ? "वीडियो का स्पष्ट शीर्षक लिखें..." : "अपनी लिस्टिंग का शीर्षक लिखें..."}" required minlength="3" maxlength="140" />
           </div>
           ${
             activeTab === "video"
@@ -584,13 +583,8 @@ export function renderCreatePost(params = {}, draft = {}) {
               : ""
           }
           <div class="be-field">
-            <label for="ul-image">${activeTab === "photo" ? "फ़ोटो चुनें / Upload करें *" : "फ़ोटो जोड़ें (वैकल्पिक — JPG/PNG/WebP)"}</label>
-            <input id="ul-image" name="imageFile" type="file" accept="image/jpeg,image/png,image/webp" data-preview-target="ul-image-preview" ${activeTab === "photo" ? "required" : ""} />
-            <div id="ul-image-preview" class="be-img-prev-slot"></div>
-          </div>
-          <div class="be-field">
-            <label for="ul-desc">${activeTab === "video" || activeTab === "photo" ? "संक्षिप्त विवरण (Optional)" : "अपना संदेश / Text *"}</label>
-            <textarea id="ul-desc" name="description" placeholder="${activeTab === "video" ? "वीडियो के बारे में कुछ लिखें..." : activeTab === "photo" ? "फ़ोटो के बारे में कुछ लिखें..." : "पूरा टेक्स्ट लिखें..."}" ${activeTab === "text" ? "required" : ""}>${esc(draftDesc)}</textarea>
+            <label for="ul-desc">${activeTab === "video" ? "संक्षिप्त विवरण (Optional)" : "अपना संदेश / Text *"}</label>
+            <textarea id="ul-desc" name="description" placeholder="${activeTab === "video" ? "वीडियो के बारे में कुछ लिखें..." : "पूरा टेक्स्ट लिखें..."}" ${activeTab === "text" ? "required" : ""}>${esc(draftDesc)}</textarea>
           </div>
           <div class="be-row">
             <button type="submit" class="be-btn be-btn--primary">${icon("check", 18)} Admin Approval के लिए सबमिट करें</button>
