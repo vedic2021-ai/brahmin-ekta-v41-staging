@@ -139,7 +139,7 @@ export function renderHome({ slideIdx = 0, playingVideoId = "" } = {}) {
             ${menuTiles
               .map(
                 (m) => `
-              <button type="button" class="be-qa-tile be-qa-tile--${esc(m.theme || "saffron")}" data-act="nav" data-screen="${esc(m.screen === "idcard" && !mem ? "membership" : m.screen)}">
+              <button type="button" class="be-qa-tile be-qa-tile--${esc(m.theme || "saffron")}" data-act="nav" data-screen="${esc(m.screen)}">
                 <span class="be-qa-tile__go">›</span>
                 <span class="be-qa-tile__ic">${icon(m.icon || "star", 22)}</span>
                 <span>
@@ -606,7 +606,7 @@ export function renderCreatePost(params = {}, draft = {}) {
                       <div style="min-width:0;flex:1">
                         <b style="overflow-wrap:anywhere">${esc(l.title)}</b>
                         <div class="be-row" style="gap:5px;margin-top:4px;flex-wrap:wrap">
-                          <span class="be-chip">${esc(l.listingType === "video" ? (vInfo?.provider === "facebook" ? "Facebook Video" : "YouTube Video") : l.listingType === "photo" ? "Photo" : "Text")}</span>
+                          <span class="be-chip">${esc(l.listingType === "video" ? (vInfo?.provider === "facebook" ? (vInfo.isReel ? "Facebook Reel" : "Facebook Video") : "YouTube Video") : l.listingType === "photo" ? "Photo" : "Text")}</span>
                           <span class="be-chip ${l.status === "approved" && l.published ? "be-chip--green" : l.status === "rejected" ? "be-chip--red" : "be-chip--saffron"}">
                             ${l.status === "approved" && l.published ? "✓ Approved (Live)" : l.status === "rejected" ? "✕ Rejected (अस्वीकृत)" : "⏳ Pending (लंबित)"}
                           </span>

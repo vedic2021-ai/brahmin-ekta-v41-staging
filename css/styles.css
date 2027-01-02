@@ -2450,6 +2450,45 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
   background: #FEF2F2;
   color: #7F1D1D;
 }
+.be-fb-preview-details {
+  margin-top: 8px;
+  border-top: 1px dashed rgba(29, 78, 216, 0.25);
+  padding-top: 7px;
+}
+.be-fb-preview-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1D4ED8;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #DBEAFE;
+  border: 1px solid rgba(29, 78, 216, 0.28);
+}
+.be-fb-preview-details summary::-webkit-details-marker { display: none; }
+.be-fb-preview-details[open] summary {
+  background: #1D4ED8;
+  color: #fff;
+}
+.be-video-fallback-note {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #FFFBEB;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: #78350F;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.be-video-fallback-note.is-warn {
+  background: #FEF2F2;
+  border-color: rgba(185, 28, 28, 0.32);
+  color: #7F1D1D;
+}
 .be-video-preview__row {
   display: flex;
   align-items: center;
@@ -3764,3 +3803,64 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
   .be-reg-highlight-box { animation: none; }
 }
+
+/* === v4.5.4: Unified 4-Step Journey Progress Bar (Profile & MY ID CARD) === */
+.be-journey-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #FFFDF7, #FFF3DD);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  box-shadow: 0 2px 10px rgba(74, 11, 19, 0.06);
+}
+.be-journey-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  min-width: 0;
+}
+.be-journey-step span {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 900;
+  background: #E7DDD1;
+  color: #6B5356;
+  border: 2px solid #D6C6B4;
+}
+.be-journey-step small {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6B5356;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.be-journey-step.is-done span {
+  background: #147A46;
+  color: #fff;
+  border-color: #147A46;
+}
+.be-journey-step.is-done small {
+  color: #14532D;
+}
+.be-journey-step.is-cur span {
+  background: linear-gradient(135deg, #E86A17, #C2410C);
+  color: #fff;
+  border-color: #FDE68A;
+  box-shadow: 0 0 0 3px rgba(232, 106, 23, 0.2);
+}
+.be-journey-step.is-cur small {
+  color: #9A3412;
+}
+

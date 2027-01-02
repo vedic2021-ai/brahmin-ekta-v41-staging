@@ -10,7 +10,7 @@ export function normalizeVideoUrl(raw) {
     return `https://www.youtube.com/watch?v=${s}`;
   }
   if (!/^https?:\/\//i.test(s)) {
-    if (/^(?:www\.|m\.|web\.|music\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com|facebook\.com|fb\.watch)\//i.test(s)) {
+    if (/^(?:www\.|m\.|web\.|mobile\.|touch\.|music\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com|facebook\.com|fb\.com|fb\.watch)\//i.test(s)) {
       s = `https://${s}`;
     }
   }
@@ -43,24 +43,64 @@ export function parseYouTubeId(url) {
   return m ? m[1] : "";
 }
 
-export function parseFacebookVideoUrl(url) {
+const FB_KEEP_PARAMS = new Set(["v", "story_fbid", "id", "fbid", "set", "t"]);
+
+function stripFacebookTrackingParams(u) {
+  const clean = new URL(u.toString());
+  clean.hash = "";
+  for (const key of Array.from(clean.searchParams.keys())) {
+    if (!FB_KEEP_PARAMS.has(key.toLowerCase())) {
+      clean.searchParams.delete(key);
+    }
+  }
+  return clean;
+}
+
+export function parseFacebookVideoUrl(url, _depth = 0) {
+  if (_depth > 2) return "";
   const s = normalizeVideoUrl(url);
   if (!s) return "";
   try {
     const u = new URL(s);
-    const host = u.hostname.replace(/^(?:www\.|m\.|web\.|mobile\.)/i, "").toLowerCase();
+    const host = u.hostname.replace(/^(?:www\.|m\.|web\.|mobile\.|touch\.)/i, "").toLowerCase();
     if (host === "fb.watch") {
-      return u.pathname.length > 1 ? s : "";
+      const seg = u.pathname.split("/").filter(Boolean)[0] || "";
+      if (!seg) return "";
+      const clean = new URL(`https://fb.watch/${seg}/`);
+      return clean.toString();
     }
-    if (host === "facebook.com") {
+    if (host === "facebook.com" || host === "fb.com") {
       const p = u.pathname.toLowerCase();
-      const hasV = Boolean(u.searchParams.get("v"));
-      if (
-        hasV ||
-        /\/videos?\/|\/watch\/?|\/reel\/|\/reels\/|\/share\/(?:v|r)\/|\/plugins\/video\.php|\/video\.php/.test(p)
-      ) {
-        return s;
+      // Unwrap already-wrapped plugins/video.php?href=... URLs (even double-encoded)
+      if (/\/plugins\/video\.php$/i.test(p)) {
+        let inner = u.searchParams.get("href") || "";
+        try {
+          if (/%3a%2f%2f/i.test(inner)) inner = decodeURIComponent(inner);
+        } catch {
+          // keep inner as-is
+        }
+        return inner ? parseFacebookVideoUrl(inner, _depth + 1) : "";
       }
+
+      const vParam = u.searchParams.get("v") || "";
+      const storyFbid = u.searchParams.get("story_fbid") || "";
+      const isSupportedPath =
+        Boolean(vParam) ||
+        Boolean(storyFbid && /\/story\.php$/i.test(p)) ||
+        /\/videos?\/|\/watch(?:\/live)?\/?|\/reels?\/|\/share\/(?:v|r)\/|\/video\.php$|\/permalink\.php$/i.test(p);
+
+      if (!isSupportedPath) return "";
+
+      const canonical = stripFacebookTrackingParams(u);
+      canonical.protocol = "https:";
+      canonical.hostname = "www.facebook.com";
+
+      // Canonicalize /reels/<id> -> /reel/<id>
+      if (/^\/reels\/([^/?#]+)/i.test(canonical.pathname)) {
+        const m = canonical.pathname.match(/^\/reels\/([^/?#]+)/i);
+        canonical.pathname = `/reel/${m[1]}/`;
+      }
+      return canonical.toString();
     }
   } catch {
     return "";
@@ -68,9 +108,14 @@ export function parseFacebookVideoUrl(url) {
   return "";
 }
 
+export function isFacebookReelUrl(url) {
+  const s = parseFacebookVideoUrl(url) || normalizeVideoUrl(url);
+  return /^https?:\/\/(?:www\.|m\.|web\.|mobile\.|touch\.)?(?:facebook|fb)\.com\/(?:reels?|share\/r)\//i.test(s);
+}
+
 export function isFacebookShortOrShareUrl(url) {
   const s = normalizeVideoUrl(url);
-  return /^https?:\/\/(?:www\.|m\.|web\.)?(?:fb\.watch\/|facebook\.com\/share\/(?:v|r)\/)/i.test(s);
+  return /^https?:\/\/(?:www\.|m\.|web\.|mobile\.|touch\.)?(?:fb\.watch\/|(?:facebook|fb)\.com\/share\/(?:v|r)\/)/i.test(s);
 }
 
 export function youtubeEmbedUrl(id) {
@@ -78,13 +123,17 @@ export function youtubeEmbedUrl(id) {
 }
 
 export function facebookEmbedUrl(url) {
-  return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&width=560&autoplay=1`;
+  const clean = parseFacebookVideoUrl(url) || normalizeVideoUrl(url);
+  return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(clean)}&show_text=false&width=auto&t=0`;
 }
 
 export function inspectVideoUrl(raw) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) {
-    return { empty: true, valid: false, provider: "", id: "", normalizedUrl: "", embedUrl: "", watchUrl: "", thumbUrl: "", embedLikely: false, label: "" };
+    return {
+      empty: true, valid: false, provider: "", id: "", normalizedUrl: "", embedUrl: "", watchUrl: "",
+      thumbUrl: "", embedLikely: false, isReel: false, isVertical: false, isShortShare: false, label: "",
+    };
   }
   const normalizedUrl = normalizeVideoUrl(trimmed);
   const ytId = parseYouTubeId(normalizedUrl);
@@ -100,12 +149,19 @@ export function inspectVideoUrl(raw) {
       watchUrl: `https://www.youtube.com/watch?v=${ytId}`,
       thumbUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
       embedLikely: true,
+      isReel: false,
+      isVertical: isShort,
+      isShortShare: false,
       label: isShort ? "YouTube Shorts वीडियो" : "YouTube वीडियो",
     };
   }
   const fbUrl = parseFacebookVideoUrl(normalizedUrl);
   if (fbUrl) {
     const shortShare = isFacebookShortOrShareUrl(fbUrl);
+    const isReel = isFacebookReelUrl(fbUrl);
+    const label = shortShare
+      ? (isReel ? "Facebook Reel Share लिंक" : "Facebook Short/Share लिंक")
+      : (isReel ? "Facebook Reel (9:16)" : "Facebook वीडियो");
     return {
       empty: false,
       valid: true,
@@ -116,7 +172,10 @@ export function inspectVideoUrl(raw) {
       watchUrl: fbUrl,
       thumbUrl: "",
       embedLikely: !shortShare,
-      label: shortShare ? "Facebook Short/Share वीडियो लिंक" : "Facebook वीडियो",
+      isReel,
+      isVertical: isReel,
+      isShortShare: shortShare,
+      label,
     };
   }
   return {
@@ -129,6 +188,9 @@ export function inspectVideoUrl(raw) {
     watchUrl: "",
     thumbUrl: "",
     embedLikely: false,
+    isReel: false,
+    isVertical: false,
+    isShortShare: false,
     label: "अमान्य वीडियो लिंक",
   };
 }

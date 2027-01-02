@@ -70,6 +70,10 @@ import {
   fbPutPublicOfficer,
   fbDeletePublicOfficer,
   fbCastPollVote,
+  fbGetMyPollVote,
+  fbSubscribeMyPollVote,
+  fbSubscribePollTally,
+  fbInitPollTallies,
   fbAddListingComment,
   fbSubscribeListingComments,
   fbDeleteListingComment,
@@ -98,6 +102,11 @@ let cloudStatus = {
 
 let _authUnsub = null;
 let _commentSubs = new Set();
+let _pollTallySubs = new Map(); // pollId -> unsub
+let _myVoteSubs = new Map();    // `${pollId}:${uid}` -> unsub
+let _pollTallies = {};          // pollId -> { optionId: count } | null
+let _myPollVotes = {};          // `${pollId}:${uid}` -> optionId | ""
+let _votingInFlight = new Set(); // `${pollId}:${uid}`
 let _cloudTestOverride = null; // Node unit test override for isCloudMode
 
 export { getSparkMetrics, SPARK_QUOTA_LIMITS };
@@ -338,8 +347,101 @@ function upsertById(arr, item) {
   else arr.push(item);
 }
 
+function clearPollSubscriptions() {
+  for (const entry of _pollTallySubs.values()) { try { (entry?.unsub || entry)(); } catch (_) {} }
+  _pollTallySubs.clear();
+  for (const fn of _myVoteSubs.values()) { try { fn(); } catch (_) {} }
+  _myVoteSubs.clear();
+}
+
+export function isPollVoteInFlight(pollId) {
+  const uidNow = session?.userId || "";
+  return Boolean(pollId && uidNow && _votingInFlight.has(`${pollId}:${uidNow}`));
+}
+
+function hydratePollWithSync(rawPoll) {
+  if (!rawPoll || !rawPoll.id) return rawPoll;
+  const pid = rawPoll.id;
+  const tally = _pollTallies[pid]; // undefined | null | { optionId: count }
+  const voters = { ...(rawPoll.voters && typeof rawPoll.voters === "object" ? rawPoll.voters : {}) };
+  const uidNow = session?.userId || "";
+  if (uidNow && Object.prototype.hasOwnProperty.call(_myPollVotes, `${pid}:${uidNow}`)) {
+    const chosen = _myPollVotes[`${pid}:${uidNow}`];
+    if (chosen) voters[uidNow] = chosen;
+    else delete voters[uidNow];
+  }
+  const options = Array.isArray(rawPoll.options)
+    ? rawPoll.options.map((o) => ({
+        ...o,
+        votes: tally && typeof tally === "object" && Object.prototype.hasOwnProperty.call(tally, o.id)
+          ? Number(tally[o.id] || 0)
+          : Number(o.votes || 0),
+      }))
+    : [];
+  return {
+    ...rawPoll,
+    options,
+    voters,
+    tallyRestricted: tally === null,
+    tallyLoaded: tally !== undefined,
+  };
+}
+
+function reapplyPollHydration(emitFlag = false) {
+  if (!db || !Array.isArray(db.polls)) return;
+  db.polls = db.polls.map((p) => hydratePollWithSync(p));
+  if (emitFlag) { markSynced(); emit(true); }
+}
+
+function syncPollSubscriptions(pollsList) {
+  if (!isCloudMode() || !Array.isArray(pollsList)) return;
+  const activeIds = new Set(pollsList.map((p) => p?.id).filter(Boolean));
+  // Cleanup stale tally subscriptions
+  for (const [pid, entry] of _pollTallySubs.entries()) {
+    if (!activeIds.has(pid)) {
+      try { (entry?.unsub || entry)(); } catch (_) {}
+      _pollTallySubs.delete(pid);
+    }
+  }
+  const uidNow = session?.userId || "";
+  // Cleanup stale ballot subscriptions (or ones for previous user)
+  for (const [key, unsub] of _myVoteSubs.entries()) {
+    const [pid, kUid] = key.split(":");
+    if (!activeIds.has(pid) || kUid !== uidNow) {
+      try { unsub(); } catch (_) {}
+      _myVoteSubs.delete(key);
+    }
+  }
+  for (const p of pollsList) {
+    if (!p?.id) continue;
+    const pid = p.id;
+    const optionIds = (p.options || []).map((o) => o?.id).filter(Boolean);
+    const sig = `${pid}|${optionIds.join(",")}|${p.showResults ? 1 : 0}|${p.status || "active"}`;
+    const prev = _pollTallySubs.get(pid);
+    if (!prev || prev.sig !== sig) {
+      if (prev?.unsub) { try { prev.unsub(); } catch (_) {} }
+      const unsub = fbSubscribePollTally(pid, optionIds, (tallyMap) => {
+        _pollTallies[pid] = tallyMap;
+        reapplyPollHydration(true);
+      });
+      _pollTallySubs.set(pid, { sig, unsub });
+    }
+    if (uidNow) {
+      const vKey = `${pid}:${uidNow}`;
+      if (!_myVoteSubs.has(vKey)) {
+        const unsub = fbSubscribeMyPollVote(pid, uidNow, (ballot) => {
+          _myPollVotes[vKey] = ballot?.optionId || "";
+          reapplyPollHydration(true);
+        });
+        _myVoteSubs.set(vKey, unsub);
+      }
+    }
+  }
+}
+
 function bindCloudSubscriptions() {
   clearCloudListeners();
+  clearPollSubscriptions();
   _commentSubs.clear();
 
   fbSubscribePublic({
@@ -371,7 +473,7 @@ function bindCloudSubscriptions() {
       markSynced(); emit(true);
     },
     onMainOffice: (mo) => {
-      db.mainOffice = { ...(db.mainOffice || {}), ...mo };
+      db.mainOffice = { ...structuredClone(SEED_MAIN_OFFICE), ...(db.mainOffice || {}), ...mo, id: "main_office" };
       markSynced(); emit(true);
     },
     onPosts: (list) => {
@@ -425,7 +527,8 @@ function bindCloudSubscriptions() {
       markSynced(); emit(true);
     },
     onPolls: (list) => {
-      db.polls = list;
+      db.polls = list.map((p) => hydratePollWithSync(p));
+      syncPollSubscriptions(db.polls);
       markSynced(); emit(true);
     },
   });
@@ -434,6 +537,9 @@ function bindCloudSubscriptions() {
   _authUnsub = fbOnAuthChanged(async (fbUser) => {
     if (!fbUser) {
       session.userId = null;
+      _myPollVotes = {};
+      clearPollSubscriptions();
+      syncPollSubscriptions(db.polls || []);
       if (session.view === "admin") session.view = "user";
       markSynced(); emit(true);
       return;
@@ -443,12 +549,14 @@ function bindCloudSubscriptions() {
       if (!profile || profile.status === "suspended") {
         await fbSignOut();
         session.userId = null;
+        _myPollVotes = {};
         session.view = "user";
         emit(true);
         return;
       }
       upsertById(db.users, profile);
       session.userId = profile.id;
+      syncPollSubscriptions(db.polls || []);
       const isAdm = canAccessAdmin(profile);
       fbSubscribeUser(profile.id, isAdm, {
         onMe: (me) => { upsertById(db.users, me); markSynced(); emit(true); },
@@ -502,7 +610,11 @@ function bindCloudSubscriptions() {
           markSynced(); emit(true);
         },
         onAllAppointmentLetters: (list) => { db.appointmentLetters = list; markSynced(); emit(true); },
-        onAllPolls: (list) => { db.polls = list; markSynced(); emit(true); },
+        onAllPolls: (list) => {
+          db.polls = list.map((p) => hydratePollWithSync(p));
+          syncPollSubscriptions(db.polls);
+          markSynced(); emit(true);
+        },
         onAllAnnouncements: (list) => { db.announcements = list; markSynced(); emit(true); },
         onAllGallery: (list) => { db.gallery = list; markSynced(); emit(true); },
       });
@@ -956,6 +1068,14 @@ export function userById(id) {
 
 export function isMember(u) {
   return Boolean(u && u.isMember && u.memberStatus === "approved");
+}
+
+export function displayMemberCode(u) {
+  if (!u) return "";
+  if (u.memberNo && String(u.memberNo).trim()) return String(u.memberNo).trim().toUpperCase();
+  const st = u.location?.state ? (getStateByName(u.location.state)?.code || getStateByCode(u.location.state)?.code || "IN") : "IN";
+  const tail = String(u.id || u.mobile || "USER").replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase().padStart(4, "0");
+  return `BE-${st}-R${tail}`;
 }
 
 export function approvedLeaderApp(u) {
@@ -1502,13 +1622,16 @@ export function adminUpdateMembership(userId, action) {
 export function submitLeaderApp(data) {
   const u = currentUser();
   if (!u) throw new Error("कृपया पहले लॉगिन करें।");
-  if (!isMember(u)) throw new Error("पदाधिकारी आवेदन के लिए पहले निःशुल्क सदस्यता लें।");
+  if (!String(u.photo || "").trim() || !String(u.gotra || "").trim() || !String(u.location?.state || "").trim() || !String(u.location?.district || "").trim()) {
+    throw new Error("पदाधिकारी आवेदन से पहले कृपया अपनी प्रोफ़ाइल 100% जानकारी और फ़ोटो के साथ पूरा करें।");
+  }
+  if (!u) throw new Error("पदाधिकारी आवेदन के लिए पहले लॉगिन करें।");
+  if (approvedLeaderApp(u)) {
+    throw new Error("आप पहले से सक्रिय पदाधिकारी हैं। दोबारा आवेदन की आवश्यकता नहीं है।");
+  }
   const existing = db.leaderApps.find((a) => a.userId === u.id && (a.status === "pending" || a.status === "info"));
   if (existing) {
-    Object.assign(existing, data, { status: "pending", updatedAt: Date.now() });
-    if (isCloudMode()) runCloud(fbPatchDoc("leaderApps", existing.id, { ...data, status: "pending", updatedAt: existing.updatedAt }));
-    emit();
-    return existing;
+    throw new Error(`आपका "${existing.designation}" आवेदन पहले से समीक्षाधीन (${existing.status.toUpperCase()}) है। नया डुप्लिकेट आवेदन स्वीकार नहीं किया जाएगा।`);
   }
   const app = {
     id: uid("la"),
@@ -1549,7 +1672,40 @@ export function adminUpdateLeaderApp(appId, status, note = "") {
       if (u.role !== "admin") u.role = "officer";
       u.officerNo = app.officerNo;
       if (isCloudMode()) runCloud(fbPatchDoc("users", u.id, { role: u.role, officerNo: u.officerNo }));
-      addNotification("पदाधिकारी नियुक्ति स्वीकृत 🎉", `बधाई! आपको ${app.designation} (${app.area}) नियुक्त किया गया है। नियुक्ति पत्र उपलब्ध है।`, `user:${u.id}`, "success");
+      addNotification("पदाधिकारी नियुक्ति स्वीकृत 🎉", `बधाई! आपको ${app.designation} (${app.area}) नियुक्त किया गया है। पदाधिकारी ID कार्ड व नियुक्ति पत्र उपलब्ध हैं।`, `user:${u.id}`, "success");
+    }
+    // Auto-issue Official Appointment Letter if none is currently active for this user
+    if (!db.appointmentLetters) db.appointmentLetters = [];
+    const activeLetter = db.appointmentLetters.find((x) => x.userId === app.userId && x.status === "issued");
+    if (!activeLetter) {
+      const now = Date.now();
+      const orgName = db.orgProfile?.name || db.settings?.appName || "ब्राह्मण एकता (BRAHMIN EKTA)";
+      const appt = {
+        id: uid("apt"),
+        userId: app.userId,
+        userName: app.userName || u?.name || "",
+        mobile: app.mobile || u?.mobile || "",
+        memberNo: u?.memberNo || "",
+        letterNo: app.officerNo,
+        designation: app.designation,
+        level: app.level || "District",
+        orgName,
+        area: app.area || formatLocation(app.location),
+        issueDate: new Date(now).toLocaleDateString("en-IN"),
+        authorizedBy: currentUser()?.name || "मुख्य प्रशासक",
+        authorizedTitle: "मुख्य प्रशासक, ब्राह्मण एकता",
+        sealText: "आधिकारिक मुहर · ब्राह्मण एकता",
+        note: note || `${orgName} में अधिकृत पदाधिकारी नियुक्ति पत्र`,
+        status: "issued",
+        revokeReason: "",
+        createdBy: currentUser()?.name || "Admin",
+        createdAt: now,
+        updatedAt: now,
+        issuedAt: now,
+        revokedAt: 0,
+      };
+      db.appointmentLetters.unshift(appt);
+      if (isCloudMode()) runCloud(fbPutDoc("appointmentLetters", appt.id, appt));
     }
     if (isCloudMode()) {
       runCloud(fbPutPublicVerification(app.officerNo, {
@@ -1565,6 +1721,16 @@ export function adminUpdateLeaderApp(appId, status, note = "") {
     if (u && u.role === "officer") {
       u.role = "member";
       if (isCloudMode()) runCloud(fbPatchDoc("users", u.id, { role: "member" }));
+    }
+    if (status === "revoked" || status === "suspended") {
+      const activeLetter = (db.appointmentLetters || []).find((x) => x.userId === app.userId && x.status === "issued");
+      if (activeLetter) {
+        activeLetter.status = "revoked";
+        activeLetter.revokeReason = note || "प्रशासक द्वारा पद निरस्त";
+        activeLetter.revokedAt = Date.now();
+        activeLetter.updatedAt = Date.now();
+        if (isCloudMode()) runCloud(fbPatchDoc("appointmentLetters", activeLetter.id, { status: "revoked", revokeReason: activeLetter.revokeReason, revokedAt: activeLetter.revokedAt, updatedAt: activeLetter.updatedAt }));
+      }
     }
     if (u) addNotification("पदाधिकारी आवेदन अद्यतन", `आपके आवेदन (${app.designation}) की स्थिति: ${status}। ${note}`, `user:${u.id}`, "warning");
   } else if (status === "info" && u) {
@@ -2484,16 +2650,51 @@ export function addListingComment(id, text, parentId = "") {
 // ============================================================================
 // v4.1.2 — MAIN OFFICE LISTING
 // ============================================================================
+export async function saveMainOfficeAsync(patch) {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin मुख्य कार्यालय लिस्टिंग अपडेट कर सकते हैं।");
+  const next = {
+    ...(db.mainOffice || structuredClone(SEED_MAIN_OFFICE)),
+    ...patch,
+    id: "main_office",
+    updatedAt: Date.now(),
+  };
+  if (isCloudMode()) {
+    await fbPutDoc("settings", "mainOffice", next);
+    markSynced();
+  }
+  db.mainOffice = next;
+  addAudit("Main Office Listing अपडेट की", db.mainOffice.title || "Main Office");
+  emit();
+  return db.mainOffice;
+}
+
 export function saveMainOffice(patch) {
   const actor = currentUser();
   if (!canAccessAdmin(actor)) throw new Error("केवल Admin मुख्य कार्यालय लिस्टिंग अपडेट कर सकते हैं।");
   db.mainOffice = {
     ...(db.mainOffice || structuredClone(SEED_MAIN_OFFICE)),
     ...patch,
+    id: "main_office",
     updatedAt: Date.now(),
   };
   if (isCloudMode()) runCloud(fbPutDoc("settings", "mainOffice", db.mainOffice));
   addAudit("Main Office Listing अपडेट की", db.mainOffice.title || "Main Office");
+  emit();
+  return db.mainOffice;
+}
+
+export async function toggleMainOfficeAsync(key = "published") {
+  const actor = currentUser();
+  if (!canAccessAdmin(actor)) throw new Error("केवल Admin मुख्य कार्यालय स्थिति बदल सकते हैं।");
+  const cur = db.mainOffice || structuredClone(SEED_MAIN_OFFICE);
+  const next = { ...cur, id: "main_office", [key]: !cur[key], updatedAt: Date.now() };
+  if (isCloudMode()) {
+    await fbPutDoc("settings", "mainOffice", next);
+    markSynced();
+  }
+  db.mainOffice = next;
+  addAudit(`Main Office Listing ${key} बदला`, String(db.mainOffice[key]));
   emit();
   return db.mainOffice;
 }
@@ -2552,7 +2753,10 @@ export function addPoll({ heading, subject, question, durationHours = 24, startA
   db.polls.unshift(poll);
   if (isCloudMode()) {
     const { voters: _v, ...publicPoll } = poll;
-    runCloud(fbPutDoc("polls", poll.id, publicPoll));
+    runCloud(
+      fbPutDoc("polls", poll.id, publicPoll).then(() => fbInitPollTallies(poll.id, cleanOpts))
+    );
+    syncPollSubscriptions(db.polls);
   }
   addAudit(`नया Election/Poll बनाया (${cleanOpts.length} उम्मीदवार)`, poll.heading);
   emit();
@@ -2564,25 +2768,33 @@ export function updatePoll(id, patch) {
   if (!canAccessAdmin(actor)) return;
   const p = (db.polls || []).find((z) => z.id === id);
   if (!p) return;
+  let newOptsAdded = [];
   if (Array.isArray(patch.options)) {
     const prevMap = new Map((p.options || []).map((o) => [o.id, o]));
     const cleanOpts = patch.options
       .map((o, idx) => {
         const prev = o.id ? prevMap.get(o.id) : null;
-        return {
+        const item = {
           id: o.id || uid("opt"),
           name: String(o.name || "").trim(),
           photo: o.photo || prev?.photo || "",
           votes: prev ? Number(prev.votes || 0) : Number(o.votes || 0),
           order: idx + 1,
         };
+        if (!prev) newOptsAdded.push(item);
+        return item;
       })
       .filter((o) => o.name);
     if (cleanOpts.length < 2) throw new Error("कम से कम 2 उम्मीदवार अनिवार्य हैं।");
     patch = { ...patch, options: cleanOpts };
   }
   Object.assign(p, patch, { updatedAt: Date.now() });
-  if (isCloudMode()) runCloud(fbPatchDoc("polls", id, { ...patch, updatedAt: p.updatedAt }));
+  if (isCloudMode()) {
+    runCloud(
+      fbPatchDoc("polls", id, { ...patch, updatedAt: p.updatedAt })
+        .then(() => (newOptsAdded.length ? fbInitPollTallies(id, newOptsAdded) : undefined))
+    );
+  }
   addAudit("Election/Poll अपडेट किया", p.heading || id);
   emit();
 }
@@ -2591,7 +2803,10 @@ export function deletePoll(id) {
   const actor = currentUser();
   if (!canAccessAdmin(actor)) return;
   db.polls = (db.polls || []).filter((z) => z.id !== id);
-  if (isCloudMode()) runCloud(fbDeleteDoc("polls", id));
+  if (isCloudMode()) {
+    runCloud(fbDeleteDoc("polls", id));
+    syncPollSubscriptions(db.polls);
+  }
   addAudit("Election/Poll हटाया", id);
   emit();
 }
@@ -2617,7 +2832,7 @@ export function togglePollResults(id) {
   emit();
 }
 
-export function castPollVote(pollId, optionId) {
+export async function castPollVote(pollId, optionId) {
   const u = currentUser();
   if (!u) throw new Error("मतदान करने के लिए पहले लॉगिन करें।");
   const p = (db.polls || []).find((z) => z.id === pollId);
@@ -2633,9 +2848,64 @@ export function castPollVote(pollId, optionId) {
   if (p.voters[u.id]) throw new Error("आप इस पोल में पहले ही मतदान कर चुके हैं।");
   const opt = (p.options || []).find((o) => o.id === optionId);
   if (!opt) throw new Error("अमान्य विकल्प।");
-  opt.votes = (opt.votes || 0) + 1;
+
+  const lockKey = `${pollId}:${u.id}`;
+  if (_votingInFlight.has(lockKey)) {
+    throw new Error("आपका वोट दर्ज हो रहा है — कृपया थोड़ी प्रतीक्षा करें।");
+  }
+
+  if (isCloudMode()) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("इंटरनेट कनेक्शन नहीं है। कृपया नेटवर्क चालू करके दोबारा वोट दें।");
+    }
+    _votingInFlight.add(lockKey);
+    emit(false);
+    try {
+      await fbCastPollVote(pollId, u.id, optionId);
+      // Confirmed saved atomically on Firestore server!
+      _myPollVotes[lockKey] = optionId;
+      if (_pollTallies[pollId] && typeof _pollTallies[pollId] === "object") {
+        _pollTallies[pollId] = {
+          ..._pollTallies[pollId],
+          [optionId]: Number(_pollTallies[pollId][optionId] || 0) + 1,
+        };
+      } else {
+        opt.votes = Number(opt.votes || 0) + 1;
+      }
+      p.voters[u.id] = optionId;
+      reapplyPollHydration(false);
+      markSynced();
+      emit(true);
+      return db.polls.find((z) => z.id === pollId) || p;
+    } catch (err) {
+      const code = String(err?.code || "");
+      const msg = String(err?.message || "");
+      if (code === "permission-denied" || /permission/i.test(msg)) {
+        // Re-check server ballot so duplicate votes from another device lock UI cleanly
+        try {
+          const existing = await fbGetMyPollVote(pollId, u.id);
+          if (existing?.optionId) {
+            _myPollVotes[lockKey] = existing.optionId;
+            reapplyPollHydration(true);
+            throw new Error("आप इस पोल में पहले ही मतदान कर चुके हैं (आपका पिछला वोट सुरक्षित है)।");
+          }
+        } catch (inner) {
+          if (/पहले ही मतदान/.test(String(inner?.message || ""))) throw inner;
+        }
+        throw new Error("वोट स्वीकार नहीं हुआ — संभवतः यह पोल बंद हो चुका है या समय समाप्त हो गया है।");
+      }
+      reportCloudErr(err);
+      throw new Error(`इंटरनेट या सर्वर त्रुटि के कारण वोट सेव नहीं हुआ: ${msg || "कृपया दोबारा प्रयास करें।"}`);
+    } finally {
+      _votingInFlight.delete(lockKey);
+      emit(false);
+    }
+  }
+
+  // Standalone Local Mode
+  opt.votes = Number(opt.votes || 0) + 1;
   p.voters[u.id] = optionId;
-  if (isCloudMode()) runCloud(fbCastPollVote(pollId, u.id, optionId));
+  _myPollVotes[lockKey] = optionId;
   emit();
   return p;
 }

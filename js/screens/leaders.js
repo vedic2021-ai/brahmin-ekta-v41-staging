@@ -7,13 +7,15 @@ import { esc } from "../utils/crypto.js";
 import { icon } from "../components/icons.js";
 import { avatarHtml, backBar, locationPickerHtml } from "../components/ui.js";
 import { INDIA_STATES, ORG_LEVELS, LEADER_REQUEST_TYPES } from "../data/india-locations.js";
+import { getProfileCompletionStatus } from "./cards.js";
 import { getDb, currentUser, isMember, approvedLeaderApp } from "../services/store.js";
 
 export function renderLeaders(params = {}) {
   const db = getDb();
   const u = currentUser();
+  const comp = getProfileCompletionStatus(u);
   const myLa = approvedLeaderApp(u);
-  const myAnyApp = db.leaderApps.find((a) => a.userId === u?.id);
+  const myPendingApp = !myLa ? db.leaderApps.find((a) => a.userId === u?.id && (a.status === "pending" || a.status === "info")) : null;
   const fState = params.state || "";
   const fLevel = params.level || "";
   const fQ = String(params.q || "").toLowerCase();
@@ -29,34 +31,38 @@ export function renderLeaders(params = {}) {
     .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
 
   const activeCommittees = (db.committees || []).filter((c) => c.active).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  const org = db.orgProfile || {};
   return `
     <div class="be-stack" data-screen="leaders">
       ${backBar("home", "होम पर वापस")}
-      <div class="be-row-between">
+      <div class="be-row-between" style="flex-wrap:wrap;gap:6px">
         <h2>${icon("award", 22)} अखिल भारतीय पदाधिकारी</h2>
-        <div class="be-row">
+        <div class="be-row" style="flex-wrap:wrap;gap:6px">
           ${myLa ? `<button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="nav" data-screen="lcontact">कार्यालय से संपर्क</button>` : ""}
-          <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="lapply">
-            ${myAnyApp ? "मेरा आवेदन स्थिति" : "+ पदाधिकारी आवेदन"}
-          </button>
+          ${
+            myLa
+              ? ""
+              : myPendingApp
+              ? `<span class="be-chip be-chip--saffron">⏳ आवेदन समीक्षाधीन</span>`
+              : !comp.complete
+              ? `<button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="editprofile">प्रोफ़ाइल पूरा करें</button>`
+              : `<button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="nav" data-screen="lapply">+ पदाधिकारी आवेदन</button>`
+          }
         </div>
       </div>
 
       ${
         myLa
           ? `<div class="be-card be-card--warm">
-              <div class="be-row-between">
-                <div><b style="color:#4A0B13">★ आपका पदाधिकारी डैशबोर्ड</b><br/><small class="be-hint">${esc(myLa.designation)} · ${esc(myLa.area)} · ${esc(myLa.officerNo)}</small></div>
-                <div class="be-row">
+              <div class="be-row-between" style="flex-wrap:wrap;gap:8px">
+                <div><b style="color:#4A0B13">★ आपका सक्रिय पदाधिकारी डैशबोर्ड</b><br/><small class="be-hint">${esc(myLa.designation)} · ${esc(myLa.area)} · ${esc(myLa.officerNo)}</small></div>
+                <div class="be-row" style="flex-wrap:wrap;gap:6px">
+                  <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="nav" data-screen="profile">ID कार्ड व नियुक्ति पत्र</button>
                   <button type="button" class="be-btn be-btn--sm be-btn--primary" data-act="nav" data-screen="create">नई लिस्टिंग</button>
-                  <button type="button" class="be-btn be-btn--sm be-btn--gold" data-act="nav" data-screen="idcard">मेरा ID कार्ड</button>
-                  <button type="button" class="be-btn be-btn--sm be-btn--maroon" data-act="nav" data-screen="appointment">नियुक्ति पत्र</button>
                 </div>
               </div>
             </div>`
-          : myAnyApp
-          ? `<div class="be-alert"><b>आपके आवेदन की स्थिति: ${esc(myAnyApp.status.toUpperCase())}</b><span>${esc(myAnyApp.designation)} (${esc(myAnyApp.area)}) ${myAnyApp.adminNote ? "· टिप्पणी: " + esc(myAnyApp.adminNote) : ""}</span></div>`
+          : myPendingApp
+          ? `<div class="be-alert"><b>⏳ आपके आवेदन की स्थिति: ${esc(myPendingApp.status.toUpperCase())}</b><span>${esc(myPendingApp.designation)} (${esc(myPendingApp.area)}) ${myPendingApp.adminNote ? "· टिप्पणी: " + esc(myPendingApp.adminNote) : ""}</span></div>`
           : ""
       }
 
@@ -142,14 +148,43 @@ export function renderLeaders(params = {}) {
 export function renderLeaderApply(params = {}) {
   const u = currentUser();
   const db = getDb();
-  if (!isMember(u)) {
+  const comp = getProfileCompletionStatus(u);
+  const myLa = approvedLeaderApp(u);
+  const pendingApp = !myLa ? db.leaderApps.find((a) => a.userId === u?.id && (a.status === "pending" || a.status === "info")) : null;
+
+  if (!comp.complete) {
     return `
-      ${backBar("leaders")}
-      <div class="be-card be-card--warm">
-        <div class="be-alert"><b>पहले निःशुल्क सदस्यता आवश्यक है</b><span>पदाधिकारी आवेदन केवल सक्रिय सदस्य कर सकते हैं।</span></div>
-        <button type="button" class="be-btn be-btn--green" style="margin-top:12px" data-act="nav" data-screen="membership">अभी निःशुल्क सदस्यता लें</button>
+      ${backBar("profile", "प्रोफ़ाइल पर वापस")}
+      <div class="be-card be-card--warm" data-apply-gate="profile-incomplete">
+        <div class="be-alert be-alert--info"><b>STEP 1 पहले पूरा करें</b><span>पदाधिकारी आवेदन से पहले प्रोफ़ाइल 100% जानकारी व Profile Photo के साथ पूरा करना और Membership ID Card पाना अनिवार्य है।</span></div>
+        <button type="button" class="be-btn be-btn--primary" style="margin-top:12px" data-act="nav" data-screen="editprofile">प्रोफ़ाइल व फ़ोटो पूरा करें →</button>
       </div>`;
   }
+  if (myLa) {
+    return `
+      ${backBar("profile", "प्रोफ़ाइल पर वापस")}
+      <div class="be-card be-card--warm" data-apply-gate="already-officer">
+        <div class="be-alert be-alert--green">
+          <b>✅ आप पहले से सक्रिय पदाधिकारी हैं</b>
+          <span>पद: <b>${esc(myLa.designation)}</b> (${esc(myLa.officerNo)})। दोबारा आवेदन की आवश्यकता नहीं है।</span>
+        </div>
+        <div class="be-row" style="margin-top:12px;flex-wrap:wrap;gap:6px">
+          <button type="button" class="be-btn be-btn--gold" data-act="nav" data-screen="profile">पदाधिकारी कार्ड व नियुक्ति पत्र देखें</button>
+        </div>
+      </div>`;
+  }
+  if (pendingApp) {
+    return `
+      ${backBar("profile", "प्रोफ़ाइल पर वापस")}
+      <div class="be-card be-card--warm" data-apply-gate="already-pending">
+        <div class="be-alert">
+          <b>⏳ आपका आवेदन पहले से समीक्षाधीन है (${esc(pendingApp.status.toUpperCase())})</b>
+          <span>पद: <b>${esc(pendingApp.designation)}</b> · क्षेत्र: ${esc(pendingApp.area)}${pendingApp.adminNote ? `<br/>टिप्पणी: ${esc(pendingApp.adminNote)}` : ""}</span>
+        </div>
+        <button type="button" class="be-btn be-btn--primary" style="margin-top:12px" data-act="nav" data-screen="profile">प्रोफ़ाइल पर वापस जाएँ</button>
+      </div>`;
+  }
+
   const draft = params.draft || {};
   const loc = params.location || draft.location || u.location || {};
   const activeDesigs = db.designations.filter((d) => d.active);

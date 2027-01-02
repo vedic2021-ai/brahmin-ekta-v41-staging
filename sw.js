@@ -8,7 +8,7 @@
    - Full offline fallback to cached app shell when network is unavailable.
    ============================================================================ */
 
-const CACHE_NAME = "brahmin-ekta-v4.5.2-sharefix";
+const CACHE_NAME = "brahmin-ekta-v4.5.4-multisync";
 const APP_SHELL = [
   "./",
   "./index.html",

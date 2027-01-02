@@ -102,7 +102,10 @@ import {
   subscribeListingComments,
   deleteListingComment,
   saveMainOffice,
+  saveMainOfficeAsync,
   toggleMainOffice,
+  toggleMainOfficeAsync,
+  displayMemberCode,
   addPoll,
   updatePoll,
   deletePoll,
@@ -231,6 +234,18 @@ function readAdminTrustedDevice() {
     return obj;
   } catch (_) {
     return null;
+  }
+}
+
+function lockAdminTrustedDevice() {
+  try {
+    const cur = readAdminTrustedDevice();
+    if (!cur) return false;
+    cur.unlockedUntil = 0;
+    localStorage.setItem(ADMIN_TRUSTED_KEY, JSON.stringify(cur));
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -800,18 +815,37 @@ function openWelcomeModalForUser(user, { consent = false, fromProfile = false, f
 async function hydrateCanvases(screen) {
   const u = currentUser();
   const verifyBase = window.location.origin && window.location.origin !== "null" ? window.location.origin : "https://brahminekta.app";
-  if (screen === "idcard" && u && isMember(u)) {
+  const cardUser = u ? { ...u, memberNo: u.memberNo || displayMemberCode(u) } : null;
+  if (screen === "profile" && u) {
+    const la = approvedLeaderApp(u);
+    const cMem = document.getElementById("canvas-profile-member-card");
+    if (cMem) await renderIdCardCanvas(cMem, cardUser, { isOfficer: false, leaderApp: null, verifyBaseUrl: verifyBase });
+    const cOff = document.getElementById("canvas-profile-officer-card");
+    if (cOff && la) await renderIdCardCanvas(cOff, cardUser, { isOfficer: true, leaderApp: la, verifyBaseUrl: verifyBase });
+    const cAppt = document.getElementById("canvas-profile-appt-letter");
+    if (cAppt) {
+      const appt = getAppointmentLetterForUser(u.id);
+      if (appt) await renderAppointmentLetterCanvas(cAppt, cardUser, appt, verifyBase);
+    }
+  } else if (screen === "idcard" && u) {
     const la = approvedLeaderApp(u);
     const c = document.getElementById("canvas-member-card");
-    if (c) await renderIdCardCanvas(c, u, { isOfficer: Boolean(la), leaderApp: la, verifyBaseUrl: verifyBase });
+    if (c) await renderIdCardCanvas(c, cardUser, { isOfficer: false, leaderApp: null, verifyBaseUrl: verifyBase });
+    const cOff = document.getElementById("canvas-id-officer-card");
+    if (cOff && la) await renderIdCardCanvas(cOff, cardUser, { isOfficer: true, leaderApp: la, verifyBaseUrl: verifyBase });
+    const cAppt = document.getElementById("canvas-id-appt-letter");
+    if (cAppt) {
+      const appt = getAppointmentLetterForUser(u.id);
+      if (appt && appt.status !== "revoked") await renderAppointmentLetterCanvas(cAppt, cardUser, appt, verifyBase);
+    }
   } else if (screen === "officercard" && u) {
     const la = approvedLeaderApp(u);
     const c = document.getElementById("canvas-officer-card");
-    if (c && la) await renderIdCardCanvas(c, u, { isOfficer: true, leaderApp: la, verifyBaseUrl: verifyBase });
+    if (c && la) await renderIdCardCanvas(c, cardUser, { isOfficer: true, leaderApp: la, verifyBaseUrl: verifyBase });
   } else if (screen === "appointment" && u) {
     const appt = getAppointmentLetterForUser(u.id);
     const c = document.getElementById("canvas-appt-letter");
-    if (c && appt) await renderAppointmentLetterCanvas(c, u, appt, verifyBase);
+    if (c && appt) await renderAppointmentLetterCanvas(c, cardUser, appt, verifyBase);
   }
 }
 
@@ -1164,7 +1198,27 @@ document.addEventListener("click", async (e) => {
         }
         break;
       }
+      case "admin-full-signout":
+        ui.navHistory = [];
+        ui.adminHistory = [];
+        clearAdminTrustedDevice();
+        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false, error: "" };
+        logout({ stayOnAdmin: true });
+        toast("Admin Google खाते से पूर्ण साइन-आउट हो गया। अब दोबारा Google सत्यापन आवश्यक होगा।");
+        break;
       case "logout":
+        if (isCloudMode() && getSession().view === "admin" && canAccessAdmin(currentUser()) && readAdminTrustedDevice()) {
+          // Trusted Device: Lock Admin Panel back to Single 4-Digit PIN (NO forced Google re-verification!)
+          ui.adminDrawerOpen = false;
+          ui.adminHistory = [];
+          lockAdminTrustedDevice();
+          ui.adminPinState.unlocked = false;
+          ui.adminPinState.resetMode = false;
+          ui.adminPinState.error = "";
+          navigate("adminlogin", {}, "user");
+          toast("🔒 Admin Panel लॉक हुआ। इस Trusted Device पर दोबारा केवल 4-Digit PIN से लॉगिन करें।");
+          break;
+        }
         ui.navHistory = [];
         ui.adminHistory = [];
         clearAdminTrustedDevice();
@@ -1288,18 +1342,62 @@ document.addEventListener("click", async (e) => {
         toast(ok ? "✅ पूरा शेयर मैसेज और चालू लिंक कॉपी हो गया!" : "लिंक कॉपी नहीं हो सका — कृपया लिंक मैन्युअल कॉपी करें।");
         break;
       }
+      case "share-appointment": {
+        const code = String(btn.dataset.code || "").trim();
+        const u = currentUser();
+        const appt = getAppointmentLetterForUser(u?.id);
+        const shareUrl = `${getOfficialShareUrl(db)}#verify?code=${encodeURIComponent(code || appt?.letterNo || "")}`;
+        const text = `📜 BRAHMIN EKTA — आधिकारिक नियुक्ति पत्र\nनाम: ${u?.name || ""}\nपद: ${appt?.designation || ""}\nसंदर्भ संख्या: ${code || appt?.letterNo || ""}\n\nQR सत्यापन लिंक:\n${shareUrl}\n\n🏛️ Powered by OMM SHREE VEDIC PARIWAR FOUNDATION`;
+        if (navigator.share) {
+          try { await navigator.share({ title: "BRAHMIN EKTA नियुक्ति पत्र", text, url: shareUrl }); toast("नियुक्ति पत्र शेयर किया गया!"); break; } catch (err) { if (err?.name === "AbortError") break; }
+        }
+        const ok = await copyTextReliable(text);
+        toast(ok ? "✅ नियुक्ति पत्र विवरण व सत्यापन लिंक कॉपी हुआ!" : "कॉपी नहीं हो सका।");
+        break;
+      }
+      case "share-member-card": {
+        const u = currentUser();
+        if (!u) break;
+        const code = u.memberNo || displayMemberCode(u);
+        const shareUrl = getOfficialShareUrl();
+        const text = `🚩 ब्राह्मण एकता (BRAHMIN EKTA)\n\nमेरा डिजिटल सदस्यता कार्ड:\nनाम: ${u.name || "सदस्य"}\nID: ${code}\nगोत्र: ${u.gotra || "—"}\n\nसंगठन अनेक, लक्ष्य एक! • एकता ही हमारा बल!\n🔗 ${shareUrl}`;
+        if (navigator.share) {
+          try { await navigator.share({ title: "BRAHMIN EKTA Membership Card", text, url: shareUrl }); toast("सदस्यता कार्ड शेयर किया गया!"); break; } catch (err) { if (err?.name === "AbortError") break; }
+        }
+        const ok = await copyTextReliable(text);
+        toast(ok ? "✅ सदस्यता कार्ड विवरण कॉपी हुआ!" : "कॉपी नहीं हो सका।");
+        break;
+      }
       case "dl-card-png": {
         const k = btn.dataset.kind;
-        const map = { member: ["canvas-member-card", "Brahmin-Ekta-Member-ID.png"], officer: ["canvas-officer-card", "Brahmin-Ekta-Officer-ID.png"], appointment: ["canvas-appt-letter", "Brahmin-Ekta-Appointment-Letter.png"] };
-        const [cid, fname] = map[k];
-        const c = document.getElementById(cid);
+        const map = {
+          member: ["canvas-member-card", "Brahmin-Ekta-Member-ID.png"],
+          "profile-member": ["canvas-profile-member-card", "Brahmin-Ekta-Member-ID.png"],
+          officer: ["canvas-officer-card", "Brahmin-Ekta-Officer-ID.png"],
+          "profile-officer": ["canvas-profile-officer-card", "Brahmin-Ekta-Officer-ID.png"],
+          "id-officer": ["canvas-id-officer-card", "Brahmin-Ekta-Officer-ID.png"],
+          appointment: ["canvas-appt-letter", "Brahmin-Ekta-Appointment-Letter.png"],
+          "profile-appt": ["canvas-profile-appt-letter", "Brahmin-Ekta-Appointment-Letter.png"],
+          "id-appt": ["canvas-id-appt-letter", "Brahmin-Ekta-Appointment-Letter.png"],
+        };
+        const [cid, fname] = map[k] || [];
+        const c = cid ? document.getElementById(cid) : null;
         if (c) { downloadCanvasPng(c, fname); toast(`${fname} डाउनलोड शुरू हुआ!`); }
         break;
       }
       case "dl-card-pdf": {
         const k = btn.dataset.kind;
-        const map = { member: ["canvas-member-card", "Brahmin-Ekta-Member-ID.pdf", true], officer: ["canvas-officer-card", "Brahmin-Ekta-Officer-ID.pdf", true], appointment: ["canvas-appt-letter", "Brahmin-Ekta-Appointment-Letter.pdf", false] };
-        const [cid, fname, land] = map[k];
+        const map = {
+          member: ["canvas-member-card", "Brahmin-Ekta-Member-ID.pdf", true],
+          "profile-member": ["canvas-profile-member-card", "Brahmin-Ekta-Member-ID.pdf", true],
+          officer: ["canvas-officer-card", "Brahmin-Ekta-Officer-ID.pdf", true],
+          "profile-officer": ["canvas-profile-officer-card", "Brahmin-Ekta-Officer-ID.pdf", true],
+          "id-officer": ["canvas-id-officer-card", "Brahmin-Ekta-Officer-ID.pdf", true],
+          appointment: ["canvas-appt-letter", "Brahmin-Ekta-Appointment-Letter.pdf", false],
+          "profile-appt": ["canvas-profile-appt-letter", "Brahmin-Ekta-Appointment-Letter.pdf", false],
+          "id-appt": ["canvas-id-appt-letter", "Brahmin-Ekta-Appointment-Letter.pdf", false],
+        };
+        const [cid, fname, land] = map[k] || [];
         const c = document.getElementById(cid);
         if (c) { downloadCanvasPdf(c, fname, land); toast(`${fname} PDF डाउनलोड हुआ!`); }
         break;
@@ -1797,8 +1895,12 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "vote-poll":
-        castPollVote(btn.dataset.pid, btn.dataset.oid);
-        toast("✅ आपका मत सफलतापूर्वक दर्ज हो गया!");
+        try {
+          await castPollVote(btn.dataset.pid, btn.dataset.oid);
+          toast("✅ आपका मत सुरक्षित रूप से सर्वर पर दर्ज हो गया!");
+        } catch (err) {
+          toast(`⚠️ ${err?.message || "वोट दर्ज नहीं हो सका। कृपया दोबारा प्रयास करें।"}`, 4500);
+        }
         break;
       case "adm-design-tab":
         setAdminMod("design", { tab: btn.dataset.tab || "branding" });
@@ -1807,8 +1909,12 @@ document.addEventListener("click", async (e) => {
         setAdminMod("design", { tab: btn.dataset.tab || "banners", editBannerId: btn.dataset.id });
         break;
       case "adm-mo-toggle":
-        toggleMainOffice(btn.dataset.key || "published");
-        toast("✅ Main Office Listing स्थिति अपडेट हुई!");
+        try {
+          await toggleMainOfficeAsync(btn.dataset.key || "published");
+          toast("✅ Main Office Listing स्थिति सर्वर पर अपडेट हुई!");
+        } catch (err) {
+          toast(`⚠️ अपडेट विफल: ${err?.message || "कृपया दोबारा प्रयास करें।"}`, 4500);
+        }
         break;
       case "adm-lst-mode":
         setAdminMod("listing", { mode: btn.dataset.mode || "text", sourceType: getSession().params?.sourceType || "org" });
@@ -1976,9 +2082,9 @@ document.addEventListener("change", (e) => {
     return;
   }
 
-  // Gotra Unknown checkbox toggle in Registration form (Point 2)
-  if (e.target.id === "reg-gotra-unknown") {
-    const gInp = document.getElementById("reg-gotra");
+  // Gotra Unknown checkbox toggle in Registration & Edit Profile forms (Point 2)
+  if (e.target.id === "reg-gotra-unknown" || e.target.id === "ep-gotra-unknown") {
+    const gInp = document.getElementById(e.target.id === "ep-gotra-unknown" ? "ep-gotra" : "reg-gotra");
     if (gInp) {
       if (e.target.checked) {
         gInp.dataset.prevGotra = gInp.value !== "ज्ञात नहीं" ? gInp.value : "";
@@ -2950,7 +3056,7 @@ document.addEventListener("submit", async (e) => {
         const vUrlRaw = String(fd.get("videoUrl") || "").trim();
         const vInfo = inspectVideoUrl(vUrlRaw);
         if (!vInfo.empty && !vInfo.valid) throw new Error("कृपया वैध YouTube या Facebook वीडियो लिंक दर्ज करें।");
-        saveMainOffice({
+        await saveMainOfficeAsync({
           title: String(fd.get("title") || "").trim(),
           body: String(fd.get("body") || "").trim(),
           image,
@@ -2958,7 +3064,7 @@ document.addEventListener("submit", async (e) => {
           videoUrl: vInfo.valid ? vInfo.normalizedUrl : "",
           videoType: vInfo.valid ? vInfo.provider : "",
         });
-        toast("✅ Main Office Listing सेव हुई और Home Page पर सबसे ऊपर लाइव है!");
+        toast("✅ Main Office Listing सर्वर पर सेव हुई और सभी Users के Home Page पर लाइव है!");
         break;
       }
       case "adm-add-listing-v2": {

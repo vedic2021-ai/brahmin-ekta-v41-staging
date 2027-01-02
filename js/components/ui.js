@@ -16,6 +16,7 @@ import {
   canAccessAdmin,
   unreadNotifCount,
   getCloudStatus,
+  isPollVoteInFlight,
 } from "../services/store.js";
 import { APP_CONFIG } from "../config.js";
 
@@ -242,7 +243,7 @@ export function bottomNavHtml(screen) {
     ["home", "HOME", "home"],
     ["leaders", "पदाधिकारी", "award"],
     ["listings", "LISTING", "file"],
-    ["idcard", "ID CARD", "id"],
+    ["idcard", "MY ID CARD", "id"],
   ];
   return `
     <nav class="be-bnav" aria-label="मोबाइल नेविगेशन" style="--ntabs:${tabs.length}">
@@ -388,11 +389,27 @@ export function videoPreviewMarkup(rawUrl) {
     <div class="be-video-preview__row">
       <div class="be-video-preview__fb-ic">▶</div>
       <div style="min-width:0;flex:1">
-        <span class="be-chip be-chip--sky" style="font-size:10px">✅ ${esc(info.label)} पहचाना गया</span>
-        <small style="display:block;margin-top:4px;overflow-wrap:anywhere">${info.embedLikely ? "समर्थित होने पर वेबसाइट के अंदर प्ले होगा; साथ ही Facebook पर खोलने का विकल्प रहेगा।" : "यह Short/Share लिंक है — जहाँ Embed संभव न हो, वहाँ सीधा 'Facebook पर खोलें' बटन मिलेगा।"}</small>
-        <a class="be-btn be-btn--sm" style="margin-top:6px" href="${esc(info.watchUrl)}" target="_blank" rel="noopener noreferrer">↗ Facebook पर जाँचें</a>
+        <div class="be-row" style="gap:5px;flex-wrap:wrap;align-items:center">
+          <span class="be-chip be-chip--sky" style="font-size:10px">✅ ${esc(info.label)} पहचाना गया</span>
+          ${info.isReel ? `<span class="be-chip be-chip--gold" style="font-size:10px">9:16 Reel</span>` : ""}
+        </div>
+        <small style="display:block;margin-top:4px;overflow-wrap:anywhere">${info.embedLikely ? "समर्थित Public वीडियो/Reel वेबसाइट के अंदर प्ले होगा। यदि वीडियो Private, Deleted या Embedding Restricted हो तो ‘Facebook पर खोलें’ से खुलेगा।" : "यह Short/Share लिंक है — जहाँ Embed संभव न हो, कृपया पूरा facebook.com/watch/?v=... या /reel/... लिंक डालें या ‘Facebook पर खोलें’ उपयोग करें।"}</small>
+        <div class="be-row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+          <a class="be-btn be-btn--sm" href="${esc(info.watchUrl)}" target="_blank" rel="noopener noreferrer">↗ Facebook पर जाँचें</a>
+        </div>
       </div>
     </div>
+    ${
+      info.embedLikely
+        ? `<details class="be-fb-preview-details">
+            <summary>▶ लाइव Embed प्रीव्यू देखें</summary>
+            <div class="be-video-wrap${info.isReel ? " is-v-9x16" : ""}" style="margin-top:8px" data-video-provider="facebook-preview" data-video-format="${info.isReel ? "9:16" : "16:9"}">
+              <iframe src="${esc(info.embedUrl)}" scrolling="no" frameborder="0" allowfullscreen="true" referrerpolicy="no-referrer-when-downgrade" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" loading="lazy" title="${esc(info.label)} Preview"></iframe>
+            </div>
+            <div class="be-video-fallback-note">यदि प्रीव्यू खाली या “Unavailable” दिखे, तो वीडियो Private / Deleted / Embedding Restricted हो सकता है — ऊपर ‘Facebook पर जाँचें’ बटन दबाएँ।</div>
+          </details>`
+        : ""
+    }
   </div>`;
 }
 
@@ -467,7 +484,7 @@ function videoEmbedBlock(item, playingVideoId) {
   const isPlaying = playingVideoId === item.id;
   const isLiveType = item.listingType === "live";
   const isLiveNow = isLiveType && item.videoMode !== "recorded";
-  const isVertical = item.aspectRatio === "9:16";
+  const isVertical = item.aspectRatio === "9:16" || Boolean(info.isReel);
   const wrapCls = `be-video-wrap${isVertical ? " is-v-9x16" : ""}${isLiveNow ? " is-live-now" : ""}`;
   const customThumb = isLiveType ? safeUrl(item.image) : "";
   const liveBadge = isLiveType
@@ -510,17 +527,18 @@ function videoEmbedBlock(item, playingVideoId) {
         <a class="be-btn be-btn--sm" href="${esc(info.watchUrl)}" target="_blank" rel="noopener noreferrer">↗ YouTube पर खोलें</a>
       </div>`;
   }
-  // Facebook Video (lazy click-to-play card + always-visible fallback open link)
+  // Facebook Video & Reel (lazy click-to-play card + responsive plugin iframe + honest fallback notice)
   return `
-    <div class="${wrapCls}" data-video-provider="facebook" data-video-format="${isVertical ? "9:16" : "16:9"}">
+    <div class="${wrapCls}" data-video-provider="facebook" data-video-format="${isVertical ? "9:16" : "16:9"}" data-video-reel="${info.isReel ? "1" : "0"}">
       ${
         isPlaying
-          ? `<iframe src="${esc(info.embedUrl)}" allowfullscreen allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" title="${esc(item.title || "Facebook Video")}"></iframe>${liveBadge}`
-          : `<button type="button" class="be-fb-thumb" ${customThumb ? `style="background-image:linear-gradient(rgba(15,23,42,.38),rgba(15,23,42,.68)),url('${esc(customThumb)}');background-size:cover;background-position:center"` : ""} data-act="play-video" data-id="${esc(item.id)}" aria-label="${isLiveNow ? "Facebook लाइव देखें" : "Facebook वीडियो चलाएँ"}">
+          ? `<iframe src="${esc(info.embedUrl)}" scrolling="no" frameborder="0" allowfullscreen="true" referrerpolicy="no-referrer-when-downgrade" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" title="${esc(item.title || info.label || "Facebook Video")}"></iframe>${liveBadge}`
+          : `<button type="button" class="be-fb-thumb" ${customThumb ? `style="background-image:linear-gradient(rgba(15,23,42,.38),rgba(15,23,42,.68)),url('${esc(customThumb)}');background-size:cover;background-position:center"` : ""} data-act="play-video" data-id="${esc(item.id)}" aria-label="${isLiveNow ? "Facebook लाइव देखें" : info.isReel ? "Facebook Reel चलाएँ" : "Facebook वीडियो चलाएँ"}">
                <span class="be-fb-play">▶</span>
-               ${liveBadge}
+               ${liveBadge || `<span class="be-video-pill">${info.isReel ? "FB Reel" : "Facebook"}</span>`}
+               ${isVertical ? `<span class="be-fmt-pill">9:16</span>` : ""}
                <b>${esc(isLiveNow ? "Facebook Live" : info.label)}</b>
-               <small>${info.embedLikely ? "साइट में चलाने के लिए टच करें" : "Embed सीमित हो सकता है — नीचे Facebook पर खोलें"}</small>
+               <small>${info.embedLikely ? "साइट में चलाने के लिए टच करें" : "Short/Share लिंक — Embed सीमित हो सकता है"}</small>
              </button>`
       }
     </div>
@@ -531,7 +549,14 @@ function videoEmbedBlock(item, playingVideoId) {
           : `<button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="play-video" data-id="${esc(item.id)}">${isLiveNow ? "🔴 LIVE देखें" : "▶ साइट में चलाएँ"}</button>`
       }
       <a class="be-btn be-btn--sm" href="${esc(info.watchUrl)}" target="_blank" rel="noopener noreferrer">↗ Facebook पर खोलें</a>
-    </div>`;
+    </div>
+    ${
+      isPlaying
+        ? `<div class="be-video-fallback-note${info.isShortShare ? " is-warn" : ""}">ℹ️ यदि यह Facebook ${info.isReel ? "Reel" : "वीडियो"} Private, Deleted या Embedding Restricted है, तो प्लेयर खाली या “Unavailable” दिख सकता है — सीधे देखने के लिए ऊपर <b>“↗ Facebook पर खोलें”</b> दबाएँ।</div>`
+        : info.isShortShare
+          ? `<div class="be-video-fallback-note is-warn">⚠️ यह Short/Share लिंक है (fb.watch / share)। यदि साइट में प्ले न हो तो <b>“↗ Facebook पर खोलें”</b> बटन दबाएँ।</div>`
+          : ""
+    }`;
 }
 
 export function listingFeedCardHtml(l, playingVideoId = "", { isMainOffice = false } = {}) {
@@ -548,7 +573,7 @@ export function listingFeedCardHtml(l, playingVideoId = "", { isMainOffice = fal
   return `
     <article class="be-post ${isMainOffice ? "be-main-office-card" : ""} ${isLiveNow ? "be-live-card" : ""} ${l.isDemo ? "be-demo-card" : ""}" data-listing-feed="${esc(l.id)}">
       <div class="be-post__head">
-        ${avatarHtml({ name: displayName })}
+        ${isMainOffice ? avatarHtml({ name: displayName, photo: brandLogoUrl() }) : avatarHtml({ name: displayName })}
         <div class="be-post__meta">
           <b>${esc(displayName)} ${isMainOffice ? `<span class="be-chip be-chip--gold">★ मुख्य कार्यालय</span>` : sourceBadgeHtml(l)} ${isLiveType ? (isLiveNow ? `<span class="be-live-inline-chip"><i class="be-live-dot"></i>LIVE</span>` : `<span class="be-chip be-chip--sky">🎬 रिकॉर्डिंग</span>`) : ""}</b>
           <small>${esc(isMainOffice ? "आधिकारिक मुख्य कार्यालय लिस्टिंग" : (l.authorRole || l.category || "लिस्टिंग"))}${isLiveType ? ` · ${esc(l.aspectRatio || "16:9")}` : ""}${l.location && !isMainOffice ? ` · ${esc(l.location)}` : ""}${l.updatedAt || l.createdAt ? ` · ${new Date(l.updatedAt || l.createdAt).toLocaleDateString("en-IN")}` : ""}</small>
@@ -589,8 +614,12 @@ export function pollCardHtml(p) {
   const notStarted = Boolean(p.startAt && now < p.startAt);
   const expired = p.status !== "active" || (p.endAt && now > p.endAt);
   const userVoteOptId = u && p.voters ? p.voters[u.id] : "";
-  const totalVotes = (p.options || []).reduce((acc, o) => acc + Number(o.votes || 0), 0);
-  const showPct = Boolean(p.showResults && (userVoteOptId || expired));
+  const inFlight = isPollVoteInFlight(p.id);
+  const opts = p.options || [];
+  const chosenOpt = userVoteOptId ? opts.find((o) => o.id === userVoteOptId) : null;
+  const totalVotes = opts.reduce((acc, o) => acc + Number(o.votes || 0), 0);
+  const showResultsNow = Boolean((p.showResults || expired) && !p.tallyRestricted);
+  const showPct = Boolean(showResultsNow && (userVoteOptId || expired || p.showResults));
   const msLeft = Math.max(0, (p.endAt || 0) - now);
   const hrsLeft = Math.floor(msLeft / 3600000);
   const minsLeft = Math.floor((msLeft % 3600000) / 60000);
@@ -599,13 +628,12 @@ export function pollCardHtml(p) {
     : expired
     ? `<span class="be-chip be-chip--red">मतदान समाप्त</span>`
     : `<span class="be-chip be-chip--saffron">🗳️ सक्रिय · ${hrsLeft}घं ${minsLeft}मि शेष</span>`;
-  const opts = p.options || [];
 
   return `
     <article class="be-card be-poll-card" data-poll="${esc(p.id)}">
-      <div class="be-row-between" style="gap:6px;margin-bottom:6px">
+      <div class="be-row-between" style="gap:6px;margin-bottom:6px;flex-wrap:wrap">
         ${statusChip}
-        <span class="be-hint">${opts.length} उम्मीदवार · ${totalVotes} मत</span>
+        <span class="be-hint">${opts.length} विकल्प${showResultsNow ? ` · <b>${totalVotes} कुल मत</b>` : " · परिणाम गोपनीय"}</span>
       </div>
       <h3 class="be-poll-card__title">${esc(p.heading)}</h3>
       ${p.subject ? `<p class="be-hint" style="margin:2px 0 0"><b>पद / विषय:</b> ${esc(p.subject)}</p>` : ""}
@@ -613,12 +641,13 @@ export function pollCardHtml(p) {
       <div class="be-poll-opts ${opts.length > 6 ? "be-poll-opts--scroll" : ""}">
         ${opts
           .map((o, idx) => {
-            const pct = totalVotes > 0 ? Math.round(((o.votes || 0) / totalVotes) * 100) : 0;
+            const votesNum = Number(o.votes || 0);
+            const pct = totalVotes > 0 ? Math.round((votesNum / totalVotes) * 100) : 0;
             const votedThis = userVoteOptId === o.id;
             const canVote = Boolean(u && !userVoteOptId && !expired && !notStarted);
             const initLetter = String(o.name || "उ").replace(/^(पं\.|डॉ\.|श्री|श्रीमती)\s*/i, "").trim().charAt(0) || "उ";
             return `
-              <div class="be-poll-opt ${votedThis ? "is-voted" : ""}" data-cand-idx="${idx + 1}">
+              <div class="be-poll-opt ${votedThis ? "is-voted" : ""}" data-cand-idx="${idx + 1}" data-opt-id="${esc(o.id)}">
                 ${showPct ? `<div class="be-poll-opt__bar" style="width:${pct}%"></div>` : ""}
                 <div class="be-poll-opt__inner">
                   <div class="be-poll-opt__photo-wrap">
@@ -630,11 +659,11 @@ export function pollCardHtml(p) {
                   </div>
                   <div class="be-poll-opt__info">
                     <div class="be-poll-opt__name">${esc(o.name)} ${votedThis ? `<span class="be-poll-check">✓</span>` : ""}</div>
-                    ${showPct ? `<div class="be-poll-opt__meta">${o.votes || 0} मत · <b>${pct}%</b></div>` : ""}
+                    ${showPct ? `<div class="be-poll-opt__meta">${votesNum} मत · <b>${pct}%</b></div>` : ""}
                     <div class="be-poll-opt__actions">
                       ${
                         canVote
-                          ? `<button type="button" class="be-btn be-btn--primary be-poll-opt__vote" data-act="vote-poll" data-pid="${esc(p.id)}" data-oid="${esc(o.id)}">🗳️ वोट दें (VOTE)</button>`
+                          ? `<button type="button" class="be-btn be-btn--primary be-poll-opt__vote" data-act="vote-poll" data-pid="${esc(p.id)}" data-oid="${esc(o.id)}" ${inFlight ? "disabled" : ""}>${inFlight ? "⏳ सेव हो रहा..." : "🗳️ वोट दें (VOTE)"}</button>`
                           : votedThis
                           ? `<span class="be-chip be-chip--green" style="font-size:11px">✅ आपका वोट दर्ज</span>`
                           : userVoteOptId
@@ -650,7 +679,13 @@ export function pollCardHtml(p) {
           })
           .join("")}
       </div>
-      ${userVoteOptId ? `<p class="be-poll-done-note">✅ आपका मत सफलतापूर्वक सुरक्षित कर दिया गया है (One User, One Vote)।${!p.showResults ? " परिणाम Admin की अनुमति के बाद दिखेंगे।" : ""}</p>` : ""}
+      ${
+        userVoteOptId
+          ? `<p class="be-poll-done-note">✅ आपका मत सुरक्षित रूप से दर्ज है${chosenOpt ? `: <b>${esc(chosenOpt.name)}</b>` : ""} (One User, One Vote)।${!showResultsNow ? " परिणाम मतदान समाप्त होने या Admin की अनुमति के बाद दिखेंगे।" : ""}</p>`
+          : !showResultsNow && !expired
+          ? `<p class="be-hint" style="margin:8px 0 0;font-size:11.5px">ℹ️ इस पोल के परिणाम मतदान समाप्त होने या Admin द्वारा चालू करने के बाद दिखेंगे।</p>`
+          : ""
+      }
     </article>
   `;
 }

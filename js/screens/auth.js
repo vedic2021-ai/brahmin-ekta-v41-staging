@@ -260,6 +260,23 @@ export function renderNewPin(params = {}) {
 }
 
 export function renderRegister(params = {}) {
+  const existingUser = currentUser();
+  if (existingUser) {
+    return `
+      <div class="be-stack-sm" data-screen="register" style="max-width:480px;margin:0 auto;padding:12px">
+        ${backBar("profile", "प्रोफ़ाइल पर वापस")}
+        <div class="be-card" style="text-align:center;padding:24px 18px">
+          <div style="font-size:38px;margin-bottom:8px">✅</div>
+          <h3 style="color:#6B141E;margin:0 0 6px">आप पहले से पंजीकृत हैं</h3>
+          <p class="be-hint" style="margin:0 0 14px">नमस्कार <b>${esc(existingUser.name || "सदस्य")}</b>, आपका खाता पहले से लॉगिन है — दोबारा नया पंजीकरण आवश्यक नहीं है।</p>
+          <div class="be-row" style="justify-content:center;gap:8px;flex-wrap:wrap">
+            <button type="button" class="be-btn be-btn--primary" data-act="nav" data-screen="profile">👤 मेरी प्रोफ़ाइल देखें</button>
+            <button type="button" class="be-btn" data-act="nav" data-screen="home">🏠 होम पेज</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
   const mobile = params.mobile || "";
   const s = getDb().settings;
   const draftLoc = params.location || {};
@@ -549,9 +566,10 @@ export function renderAdminLogin(params = {}) {
                         <button type="submit" class="be-btn be-btn--maroon be-btn--full" style="font-size:15px">${icon("shield", 18)} LOGIN</button>
                       </form>`
                 }
+                <p class="be-hint" style="font-size:10.5px;text-align:center;margin:2px 0 0">🛡️ Trusted Device सत्यापित — अब केवल 4-Digit Admin PIN से प्रवेश करें।</p>
                 <div class="be-row-between" style="flex-wrap:wrap;gap:6px;margin-top:4px">
                   <button type="button" class="be-btn be-btn--sm" style="border:0;background:transparent;color:#7D595D;font-size:11.5px;padding:4px 6px" data-act="admin-pin-reset">PIN भूल गए?</button>
-                  <button type="button" class="be-btn be-btn--sm" style="border:0;background:transparent;color:#7D595D;font-size:11.5px;padding:4px 6px" data-act="logout-keep-admin">अन्य Admin खाते से</button>
+                  <button type="button" class="be-btn be-btn--sm" style="border:0;background:transparent;color:#7D595D;font-size:11.5px;padding:4px 6px" data-act="admin-full-signout">अन्य Admin खाते से (Sign Out)</button>
                 </div>
               `
             : `<form class="be-stack-sm" data-form="admin-login" data-admin-single-pin-form="true">

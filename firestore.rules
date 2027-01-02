@@ -560,6 +560,45 @@ service cloud.firestore {
           && (get(/databases/$(database)/documents/polls/$(id)).data.get('endAt', 0) == 0 || request.time.toMillis() <= get(/databases/$(database)/documents/polls/$(id)).data.endAt);
         allow update, delete: if false;
       }
+
+      // Privacy-safe aggregate option vote counters (ZERO voter identities exposed).
+      // Non-admin writes are ONLY allowed atomically inside the same writeBatch that
+      // creates the voter's immutable ballot at polls/{id}/votes/{request.auth.uid}.
+      match /tally/{optionId} {
+        allow get: if isAdmin() || (
+          get(/databases/$(database)/documents/polls/$(id)).data.published == true
+          && (
+            get(/databases/$(database)/documents/polls/$(id)).data.get('showResults', true) == true
+            || get(/databases/$(database)/documents/polls/$(id)).data.status != 'active'
+            || (
+              get(/databases/$(database)/documents/polls/$(id)).data.get('endAt', 0) > 0
+              && request.time.toMillis() > get(/databases/$(database)/documents/polls/$(id)).data.endAt
+            )
+          )
+        );
+        allow list: if isAdmin();
+        allow create: if isAdmin() || (
+          request.auth != null
+          && request.resource.data.keys().hasOnly(['count', 'optionId', 'updatedAt'])
+          && request.resource.data.optionId == optionId
+          && request.resource.data.count == 1
+          && request.resource.data.updatedAt is number
+          && !exists(/databases/$(database)/documents/polls/$(id)/votes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/polls/$(id)/votes/$(request.auth.uid))
+          && getAfter(/databases/$(database)/documents/polls/$(id)/votes/$(request.auth.uid)).data.optionId == optionId
+        );
+        allow update: if isAdmin() || (
+          request.auth != null
+          && request.resource.data.keys().hasOnly(['count', 'optionId', 'updatedAt'])
+          && request.resource.data.optionId == optionId
+          && request.resource.data.count == resource.data.count + 1
+          && request.resource.data.updatedAt is number
+          && !exists(/databases/$(database)/documents/polls/$(id)/votes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/polls/$(id)/votes/$(request.auth.uid))
+          && getAfter(/databases/$(database)/documents/polls/$(id)/votes/$(request.auth.uid)).data.optionId == optionId
+        );
+        allow delete: if isAdmin();
+      }
     }
 
     // ------------------------------------------------------------------

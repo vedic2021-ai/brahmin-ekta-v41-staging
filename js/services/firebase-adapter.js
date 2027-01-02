@@ -254,25 +254,25 @@ export function fbSubscribePublic({
     fsMod.onSnapshot(fsMod.collection(db, "customLocations"), (snap) => {
       bumpMetric("reads", snap.size || 1);
       onCustomLocations?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    }, () => {})
+    }, (err) => logFsErr(err, "list", "customLocations"))
   );
   _unsubs.push(
     fsMod.onSnapshot(fsMod.doc(db, "settings", "public"), (snap) => {
       bumpMetric("reads", 1);
       if (snap.exists()) onSettings?.(snap.data());
-    }, () => {})
+    }, (err) => logFsErr(err, "get", "settings/public"))
   );
   _unsubs.push(
     fsMod.onSnapshot(fsMod.doc(db, "settings", "orgProfile"), (snap) => {
       bumpMetric("reads", 1);
       if (snap.exists()) onOrgProfile?.(snap.data());
-    }, () => {})
+    }, (err) => logFsErr(err, "get", "settings/orgProfile"))
   );
   _unsubs.push(
     fsMod.onSnapshot(fsMod.doc(db, "settings", "mainOffice"), (snap) => {
       bumpMetric("reads", 1);
       if (snap.exists()) onMainOffice?.(snap.data());
-    }, () => {})
+    }, (err) => logFsErr(err, "get", "settings/mainOffice"))
   );
   _unsubs.push(
     fsMod.onSnapshot(
@@ -312,7 +312,7 @@ export function fbSubscribePublic({
         bumpMetric("reads", snap.size || 1);
         onAnnouncements?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => logFsErr(err, "list", "announcements")
     )
   );
   _unsubs.push(
@@ -322,14 +322,14 @@ export function fbSubscribePublic({
         bumpMetric("reads", snap.size || 1);
         onGallery?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => logFsErr(err, "list", "gallery")
     )
   );
   _unsubs.push(
     fsMod.onSnapshot(fsMod.collection(db, "categories"), (snap) => {
       bumpMetric("reads", snap.size || 1);
       onCategories?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    }, () => {})
+    }, (err) => logFsErr(err, "list", "categories"))
   );
   _unsubs.push(
     fsMod.onSnapshot(
@@ -338,7 +338,7 @@ export function fbSubscribePublic({
         bumpMetric("reads", snap.size || 1);
         onCommittees?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => logFsErr(err, "list", "committees")
     )
   );
   _unsubs.push(
@@ -348,7 +348,7 @@ export function fbSubscribePublic({
         bumpMetric("reads", snap.size || 1);
         onPolls?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => logFsErr(err, "list", "polls")
     )
   );
 }
@@ -581,14 +581,123 @@ export async function fbDeletePublicOfficer(appId) {
 
 export async function fbCastPollVote(pollId, uid, optionId) {
   const { db, fsMod } = await initFirebaseSpark();
-  const payload = {
+  const cleanOpt = String(optionId).slice(0, 80);
+  const now = Date.now();
+  const ballot = {
     userId: String(uid),
-    optionId: String(optionId).slice(0, 80),
-    createdAt: Date.now(),
+    optionId: cleanOpt,
+    createdAt: now,
   };
-  await fsMod.setDoc(fsMod.doc(db, "polls", pollId, "votes", uid), payload);
-  bumpMetric("writes", 1);
-  return payload;
+  const voteRef = fsMod.doc(db, "polls", pollId, "votes", String(uid));
+  const tallyRef = fsMod.doc(db, "polls", pollId, "tally", cleanOpt);
+  if (typeof fsMod.writeBatch === "function" && typeof fsMod.increment === "function") {
+    const batch = fsMod.writeBatch(db);
+    batch.set(voteRef, ballot);
+    batch.set(tallyRef, { optionId: cleanOpt, count: fsMod.increment(1), updatedAt: now }, { merge: true });
+    await batch.commit();
+    bumpMetric("writes", 2);
+  } else {
+    // Fallback for lightweight unit mocks without writeBatch
+    await fsMod.setDoc(voteRef, ballot);
+    bumpMetric("writes", 1);
+  }
+  return ballot;
+}
+
+export async function fbGetMyPollVote(pollId, uid) {
+  if (!pollId || !uid) return null;
+  const { db, fsMod } = await initFirebaseSpark();
+  const snap = await fsMod.getDoc(fsMod.doc(db, "polls", pollId, "votes", String(uid)));
+  bumpMetric("reads", 1);
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
+export function fbSubscribeMyPollVote(pollId, uid, onMyVote) {
+  if (!_ctx || !pollId || !uid) return () => {};
+  const { db, fsMod } = _ctx;
+  const unsub = fsMod.onSnapshot(
+    fsMod.doc(db, "polls", pollId, "votes", String(uid)),
+    (snap) => {
+      bumpMetric("reads", 1);
+      onMyVote?.(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+    },
+    (err) => {
+      if (err?.code !== "permission-denied") logFsErr(err, "get", `polls/${pollId}/votes/${uid}`);
+    }
+  );
+  _unsubs.push(unsub);
+  return unsub;
+}
+
+export function fbSubscribePollTally(pollId, optionIdsOrCb, maybeCb) {
+  const optionIds = Array.isArray(optionIdsOrCb) ? optionIdsOrCb : [];
+  const onTally = Array.isArray(optionIdsOrCb) ? maybeCb : optionIdsOrCb;
+  if (!_ctx || !pollId) return () => {};
+  const { db, fsMod } = _ctx;
+  if (!optionIds.length) {
+    onTally?.({});
+    return () => {};
+  }
+  const counts = {};
+  const seen = new Set();
+  const innerUnsubs = [];
+  let restricted = false;
+
+  for (const rawOid of optionIds) {
+    const oid = String(rawOid || "").trim();
+    if (!oid) continue;
+    const unsub = fsMod.onSnapshot(
+      fsMod.doc(db, "polls", pollId, "tally", oid),
+      (snap) => {
+        bumpMetric("reads", 1);
+        restricted = false;
+        seen.add(oid);
+        counts[oid] = snap.exists() ? Number(snap.data()?.count || 0) : 0;
+        onTally?.({ ...counts });
+      },
+      (err) => {
+        // Expected when showResults == false on an active poll for non-admin users
+        if (err?.code === "permission-denied") {
+          restricted = true;
+          onTally?.(null);
+        } else {
+          logFsErr(err, "get", `polls/${pollId}/tally/${oid}`);
+        }
+      }
+    );
+    innerUnsubs.push(unsub);
+  }
+  const stopAll = () => {
+    for (const fn of innerUnsubs) {
+      try { fn(); } catch (_) {}
+    }
+    if (!restricted && seen.size === 0) return;
+  };
+  _unsubs.push(stopAll);
+  return stopAll;
+}
+
+export async function fbInitPollTallies(pollId, options = []) {
+  if (!pollId || !Array.isArray(options) || !options.length) return;
+  const { db, fsMod } = await initFirebaseSpark();
+  const now = Date.now();
+  const batch = typeof fsMod.writeBatch === "function" ? fsMod.writeBatch(db) : null;
+  for (const o of options) {
+    if (!o?.id) continue;
+    const ref = fsMod.doc(db, "polls", pollId, "tally", String(o.id));
+    const docData = { optionId: String(o.id), count: Number(o.votes || 0), updatedAt: now };
+    if (batch) batch.set(ref, docData, { merge: true });
+    else await fsMod.setDoc(ref, docData, { merge: true });
+  }
+  if (batch) await batch.commit();
+  bumpMetric("writes", options.length);
+}
+
+export async function fbListPollVotes(pollId) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const snap = await fsMod.getDocs(fsMod.collection(db, "polls", pollId, "votes"));
+  bumpMetric("reads", snap.size || 1);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
 export async function fbAddListingComment(listingId, comment) {
