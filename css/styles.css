@@ -3437,3 +3437,246 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
   }
 }
 
+/* ============================================================================
+   v4.3.0-auth1 — PREMIUM FIXED ADMIN NUMBER + PIN & SHOW/HIDE TOGGLE
+   ============================================================================ */
+.be-pwd-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.be-pwd-wrap input {
+  width: 100%;
+  padding-right: 46px !important;
+}
+.be-pwd-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #6B141E;
+}
+.be-pwd-eye:hover { background: rgba(107, 20, 30, 0.08); }
+.be-phone-prefix {
+  display: flex;
+  align-items: stretch;
+  border: 1.5px solid var(--be-border, #e5d5c5);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+.be-phone-prefix:focus-within {
+  border-color: #E86A17;
+  box-shadow: 0 0 0 3px rgba(232, 106, 23, 0.14);
+}
+.be-phone-prefix > span {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  font-weight: 900;
+  font-size: 14px;
+  color: #6B141E;
+  background: #FEF3C7;
+  border-right: 1px solid #FDE68A;
+  flex-shrink: 0;
+}
+.be-phone-prefix > input {
+  border: 0 !important;
+  box-shadow: none !important;
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.be-fixed-admin-mob {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #FEF3C7 0%, #FFFBEB 100%);
+  border: 1.5px solid #D4AF37;
+  color: #4A0B13;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.be-fixed-admin-mob b {
+  font-size: 17px;
+  letter-spacing: 0.05em;
+  color: #6B141E;
+}
+.be-fixed-admin-mob span {
+  font-size: 10.5px;
+  font-weight: 800;
+  background: #6B141E;
+  color: #FEF08A;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.be-auth-divider {
+  position: relative;
+  text-align: center;
+  margin: 4px 0;
+}
+.be-auth-divider::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--be-border, #e5d5c5);
+}
+.be-auth-divider span {
+  position: relative;
+  background: #fff;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7C2D12;
+}
+.be-btn--gold-outline {
+  background: #FFFBEB;
+  border: 1.5px solid #D4AF37;
+  color: #6B141E;
+  font-weight: 800;
+}
+.be-btn--gold-outline:hover { background: #FEF3C7; }
+.be-auth-details {
+  border: 1px solid var(--be-border, #e5d5c5);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #FFFBF5;
+}
+.be-auth-details summary {
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 13px;
+  color: #6B141E;
+  list-style: none;
+}
+.be-auth-details summary::-webkit-details-marker { display: none; }
+
+
+
+/* ============================================================================
+   v4.3.0-welcome1 — Zero-Cost Welcome Message Modal, Consent & Admin Editor
+   ============================================================================ */
+.be-welcome-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(232, 106, 23, 0.35);
+  background: #FFF8EE;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #4A0B13;
+}
+.be-welcome-consent input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: #147A46;
+}
+.be-welcome-consent small {
+  display: block;
+  color: #5C4438;
+  font-size: 11px;
+  margin-top: 2px;
+}
+.be-welcome-consent--error {
+  border-color: #DC2626 !important;
+  background: #FEF2F2 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+.be-welcome-profile-card {
+  border: 1.5px solid rgba(212, 175, 55, 0.72);
+  background: linear-gradient(180deg, #FFFDF7, #FFF6E6);
+  border-radius: 14px;
+  padding: 12px;
+}
+.be-welcome-modal-hero {
+  background: linear-gradient(135deg, #6B141E, #991B1B 60%, #C2410C);
+  color: #fff;
+  padding: 14px 16px;
+  border-radius: 14px 14px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.be-welcome-modal-hero img {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid #D4AF37;
+  background: #fff;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.be-welcome-msg-box {
+  background: #FFFBF4;
+  border: 1.5px solid rgba(212, 175, 55, 0.6);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: #2B1810;
+  max-height: 250px;
+  overflow-y: auto;
+}
+.be-welcome-preview {
+  background: #ECFDF5;
+  border: 1px dashed #16A34A;
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: #14532D;
+}
+.be-welcome-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+@media (max-width: 400px) {
+  .be-welcome-actions { grid-template-columns: 1fr; }
+}
+.be-welcome-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.be-welcome-stat {
+  background: #FFFBF4;
+  border: 1px solid var(--be-border, #e5d5c5);
+  border-radius: 10px;
+  padding: 8px;
+  text-align: center;
+}
+.be-welcome-stat b {
+  display: block;
+  font-size: 16px;
+  color: #6B141E;
+}
+.be-welcome-stat small {
+  font-size: 10px;
+  color: #6B5344;
+}

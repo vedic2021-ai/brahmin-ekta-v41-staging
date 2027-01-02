@@ -401,4 +401,9 @@ export const SEED_SETTINGS = {
     usedMbThisMonth: 0,
   },
   firebaseEnabled: false, // Strictly local mode until explicitly approved & configured
+  welcomeEnabled: true,
+  welcomeWhatsAppEnabled: true,
+  welcomeSmsEnabled: true,
+  welcomeTemplate: "", // Empty uses DEFAULT_WELCOME_TEMPLATE from js/utils/welcome.js
+  welcomeUpdatedAt: 0,
 };

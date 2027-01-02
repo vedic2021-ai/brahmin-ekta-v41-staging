@@ -6,6 +6,14 @@
    ============================================================================ */
 
 import { esc, safeUrl } from "../utils/crypto.js";
+import {
+  DEFAULT_WELCOME_TEMPLATE,
+  WELCOME_STATUS_META,
+  buildWelcomeMessage,
+  getWelcomeLogs,
+  getWelcomeSettings,
+  getWelcomeStats,
+} from "../utils/welcome.js";
 import { icon } from "../components/icons.js";
 import { barChartSvg } from "../components/charts.js";
 import { locationPickerHtml } from "../components/ui.js";
@@ -1264,6 +1272,15 @@ function modNotify(db) {
   return `
     <div class="be-stack">
       ${adminModuleHead("सूचनाएँ एवं लक्षित ब्रॉडकास्ट", "notifications", "User सूचनाएँ देखें ↗")}
+      <div class="be-card be-card--warm" style="padding:10px 12px">
+        <div class="be-row-between" style="flex-wrap:wrap;gap:8px">
+          <div style="font-size:12px">
+            <b style="color:#6B141E">🙏 User Registration Welcome Message (WhatsApp / SMS)</b><br/>
+            <span class="be-hint">ON/OFF, संदेश टेक्स्ट संपादन, Live Preview और Status Log देखें।</span>
+          </div>
+          <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="admin-mod" data-mod="settings">Welcome Message सेटिंग्स →</button>
+        </div>
+      </div>
       <form class="be-card be-stack-sm" data-form="adm-send-notif">
         <div class="be-grid-2">
           <div class="be-field"><label>शीर्षक *</label><input name="title" required placeholder="सूचना शीर्षक" /></div>
@@ -1433,6 +1450,10 @@ function modSecurity(db) {
 
 function modSettings(db) {
   const s = db.settings;
+  const wCfg = getWelcomeSettings(s);
+  const wStats = getWelcomeStats();
+  const wLogs = getWelcomeLogs().slice(0, 8);
+  const samplePreview = buildWelcomeMessage(wCfg.welcomeTemplate, { name: "पंडित राजेश शर्मा" });
   const toggles = [
     ["membershipEnabled", "निःशुल्क सदस्यता चालू रखें", "बंद करने पर नए सदस्य आवेदन नहीं कर सकेंगे"],
     ["membershipAutoApprove", "सदस्यता स्वतः स्वीकृति (Auto-Approve)", "ON होने पर तुरंत QR ID कार्ड जारी होता है"],
@@ -1457,6 +1478,75 @@ function modSettings(db) {
           )
           .join("")}
       </div>
+
+      <form class="be-card be-card--warm be-stack-sm" data-form="adm-welcome-cfg" id="adm-welcome-cfg-card">
+        <div class="be-row-between" style="flex-wrap:wrap;gap:6px">
+          <h3 class="be-card__title" style="margin:0">🙏 Welcome Message System (WhatsApp / SMS)</h3>
+          <span class="be-chip ${wCfg.welcomeEnabled ? "be-chip--green" : ""}">${wCfg.welcomeEnabled ? "ON · सक्रिय" : "OFF · बंद"}</span>
+        </div>
+
+        <div class="be-switch-row">
+          <div><b>Welcome Message सिस्टम चालू (Master ON/OFF)</b><br/><small class="be-hint">बंद करने पर Registration के बाद Welcome Popup नहीं खुलेगा</small></div>
+          <button type="button" class="be-toggle" role="switch" aria-checked="${wCfg.welcomeEnabled ? "true" : "false"}" data-act="adm-toggle-setting" data-key="welcomeEnabled" aria-label="Welcome Message ON/OFF"></button>
+        </div>
+        <div class="be-switch-row">
+          <div><b>WhatsApp विकल्प (Official wa.me · Free)</b><br/><small class="be-hint">User सहमति के बाद आधिकारिक WhatsApp पर संदेश खोलें</small></div>
+          <button type="button" class="be-toggle" role="switch" aria-checked="${wCfg.welcomeWhatsAppEnabled ? "true" : "false"}" data-act="adm-toggle-setting" data-key="welcomeWhatsAppEnabled" aria-label="WhatsApp Welcome ON/OFF"></button>
+        </div>
+        <div class="be-switch-row">
+          <div><b>SMS Fallback विकल्प (Device sms: · Free App Side)</b><br/><small class="be-hint">WhatsApp उपलब्ध न होने पर डिवाइस के SMS ऐप से भेजने का विकल्प</small></div>
+          <button type="button" class="be-toggle" role="switch" aria-checked="${wCfg.welcomeSmsEnabled ? "true" : "false"}" data-act="adm-toggle-setting" data-key="welcomeSmsEnabled" aria-label="SMS Welcome ON/OFF"></button>
+        </div>
+
+        <div class="be-field">
+          <label for="adm-welcome-tpl">Welcome Message टेक्स्ट (संपादन योग्य — <code>{name}</code> वैकल्पिक है)</label>
+          <textarea id="adm-welcome-tpl" name="welcomeTemplate" rows="9" style="font-size:12.5px;line-height:1.5">${esc(wCfg.welcomeTemplate)}</textarea>
+          <small class="be-hint">🔒 <b>सुरक्षा नियम:</b> User का PIN, Password या OTP कभी Welcome Message में नहीं भेजा जा सकता (System इसे स्वतः ब्लॉक करता है)।</small>
+        </div>
+
+        <div class="be-field">
+          <label>📱 लाइव पूर्वावलोकन (उदाहरण: पंडित राजेश शर्मा जी के लिए)</label>
+          <div class="be-welcome-preview" id="adm-welcome-preview">${esc(samplePreview)}</div>
+        </div>
+
+        <div class="be-row" style="flex-wrap:wrap;gap:8px">
+          <button type="submit" class="be-btn be-btn--primary be-btn--sm">💾 Welcome Message सेव करें</button>
+          <button type="button" class="be-btn be-btn--sm" data-act="adm-welcome-reset-tpl">↩️ डिफ़ॉल्ट टेक्स्ट वापस लाएँ</button>
+        </div>
+
+        <div class="be-table-wrap" style="margin-top:4px">
+          <table class="be-table" style="font-size:11.5px">
+            <thead><tr><th>चैनल / सेवा</th><th>लागत</th><th>स्थिति</th></tr></thead>
+            <tbody>
+              <tr><td>In-App Welcome Card + Notification</td><td><b>₹0 Free</b></td><td><span class="be-chip be-chip--green">सक्रिय</span></td></tr>
+              <tr><td>WhatsApp Deep-Link (<code>wa.me</code> + Consent)</td><td><b>₹0 Free</b></td><td><span class="be-chip ${wCfg.welcomeWhatsAppEnabled ? "be-chip--green" : ""}">${wCfg.welcomeWhatsAppEnabled ? "सक्रिय" : "बंद"}</span></td></tr>
+              <tr><td>SMS App Fallback (<code>sms:</code> + Consent)</td><td><b>₹0 App Side</b></td><td><span class="be-chip ${wCfg.welcomeSmsEnabled ? "be-chip--green" : ""}">${wCfg.welcomeSmsEnabled ? "सक्रिय" : "बंद"}</span></td></tr>
+              <tr><td>Auto WhatsApp Business Cloud API</td><td>Meta Approval + Paid</td><td><span class="be-chip">बंद (अनुमति अपेक्षित)</span></td></tr>
+              <tr><td>Auto SMS Gateway (MSG91 / Fast2SMS + DLT)</td><td>Paid SMS Credits</td><td><span class="be-chip">बंद (अनुमति अपेक्षित)</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div>
+          <b style="font-size:12px;color:#6B141E">📊 Delivery Status सारांश (इस डिवाइस पर):</b>
+          <div class="be-welcome-stat-grid" style="margin-top:6px">
+            <div class="be-welcome-stat"><b>${wStats.in_app_shown}</b><small>In-App</small></div>
+            <div class="be-welcome-stat"><b>${wStats.whatsapp_opened}</b><small>WhatsApp खोला</small></div>
+            <div class="be-welcome-stat"><b>${wStats.sms_opened}</b><small>SMS खोला</small></div>
+            <div class="be-welcome-stat"><b>${wStats.copied}</b><small>कॉपी हुआ</small></div>
+            <div class="be-welcome-stat"><b>${wStats.skipped}</b><small>छोड़ा गया</small></div>
+            <div class="be-welcome-stat"><b>${wStats.failed}</b><small>विफल/Retry</small></div>
+          </div>
+          ${
+            wLogs.length
+              ? `<div class="be-table-wrap" style="margin-top:8px"><table class="be-table" style="font-size:11px"><thead><tr><th>समय</th><th>नाम / नंबर</th><th>चैनल</th><th>स्थिति</th></tr></thead><tbody>
+                  ${wLogs.map((l) => `<tr><td>${new Date(l.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${esc(l.name || "—")}<br/><small>${l.mobile ? "+91 " + esc(l.mobile) : ""}</small></td><td>${esc(l.channel)}</td><td><span class="be-chip ${(WELCOME_STATUS_META[l.status] || {}).cls || ""}" style="font-size:10px">${esc((WELCOME_STATUS_META[l.status] || {}).label || l.status)}</span></td></tr>`).join("")}
+                </tbody></table></div>`
+              : `<p class="be-hint" style="font-size:11px;margin-top:6px">अभी कोई Welcome Message लॉग नहीं है। नए पंजीकरण के बाद यहाँ स्थिति दिखाई देगी।</p>`
+          }
+        </div>
+      </form>
+
       <form class="be-card be-stack-sm" data-form="adm-cloudinary-cfg">
         <h3 class="be-card__title">☁️ Cloudinary Free Plan नियंत्रण</h3>
         <div class="be-grid-2">

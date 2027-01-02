@@ -921,6 +921,47 @@ export async function fbCheckEmailVerified() {
   return Boolean(auth.currentUser.emailVerified);
 }
 
+// ============================================================================
+// ADMIN 4-DIGIT PIN SECURITY (Strictly settings/admin — Admin-only Firestore!)
+// NEVER stores plain-text PIN anywhere; only PBKDF2-SHA256 hash + random salt.
+// ============================================================================
+export async function fbGetAdminSecurityDoc() {
+  const { db, fsMod } = await initFirebaseSpark();
+  const snap = await fsMod.getDoc(fsMod.doc(db, "settings", "admin"));
+  bumpMetric("reads", 1);
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function fbSaveAdminPinHash({ mobile, pinObj }) {
+  const { db, fsMod } = await initFirebaseSpark();
+  const payload = {
+    adminMobile: String(mobile || "").replace(/\D/g, "").slice(-10),
+    adminPinObj: {
+      algo: String(pinObj.algo || "PBKDF2-SHA256"),
+      iterations: Number(pinObj.iterations || 100000),
+      salt: String(pinObj.salt || ""),
+      hash: String(pinObj.hash || ""),
+    },
+    pinAttempts: 0,
+    lockedUntil: 0,
+    pinSetAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  await fsMod.setDoc(fsMod.doc(db, "settings", "admin"), payload, { merge: true });
+  bumpMetric("writes", 1);
+  return payload;
+}
+
+export async function fbUpdateAdminPinLock({ pinAttempts, lockedUntil }) {
+  const { db, fsMod } = await initFirebaseSpark();
+  await fsMod.setDoc(
+    fsMod.doc(db, "settings", "admin"),
+    { pinAttempts: Number(pinAttempts || 0), lockedUntil: Number(lockedUntil || 0), updatedAt: Date.now() },
+    { merge: true }
+  );
+  bumpMetric("writes", 1);
+}
+
 export const SPARK_QUOTA_LIMITS = {
   firestoreStorageGib: 1,
   firestoreReadsPerDay: 50000,

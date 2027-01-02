@@ -8,7 +8,7 @@
    - Full offline fallback to cached app shell when network is unavailable.
    ============================================================================ */
 
-const CACHE_NAME = "brahmin-ekta-v4.2.0-live1";
+const CACHE_NAME = "brahmin-ekta-v4.3.0-welcome1";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -23,6 +23,7 @@ const APP_SHELL = [
   "./js/utils/qr.js",
   "./js/utils/docs.js",
   "./js/utils/media.js",
+  "./js/utils/welcome.js",
   "./js/services/store.js",
   "./js/services/firebase-adapter.js",
   "./js/components/icons.js",

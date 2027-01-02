@@ -3,7 +3,14 @@
    Screens: profile, account, membership, editprofile, settings, help
    ============================================================================ */
 
+import { APP_CONFIG } from "../config.js";
 import { esc } from "../utils/crypto.js";
+import {
+  WELCOME_STATUS_META,
+  getLatestWelcomeForUser,
+  getUserWelcomeConsent,
+  getWelcomeSettings,
+} from "../utils/welcome.js";
 import { icon } from "../components/icons.js";
 import { avatarHtml, backBar, locationPickerHtml } from "../components/ui.js";
 import { formatLocation } from "../data/india-locations.js";
@@ -24,6 +31,10 @@ export function renderProfile() {
   const mem = isMember(u);
   const la = approvedLeaderApp(u);
   const appt = getAppointmentLetterForUser(u?.id);
+  const wCfg = getWelcomeSettings(s);
+  const wLast = getLatestWelcomeForUser(u?.id, u?.mobile);
+  const wMeta = wLast ? (WELCOME_STATUS_META[wLast.status] || WELCOME_STATUS_META.in_app_shown) : WELCOME_STATUS_META.pending_consent;
+  const wConsent = getUserWelcomeConsent(u?.id || u?.mobile);
   const waNum = String(s.supportWhatsApp || "").replace(/\D/g, "");
   const waHref = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent("🙏 नमस्ते, मुझे ब्राह्मण एकता ऐप के संबंध में सहायता चाहिए।")}` : "";
   const officeAddress = s.officeAddress || org.address || "";
@@ -97,6 +108,22 @@ export function renderProfile() {
           <span class="be-menu-tile__ic">${icon("lock", 18)}</span>
           <span class="be-menu-tile__txt"><b>PIN Settings (लॉगिन PIN बदलें)</b><small>अपना सुरक्षा PIN अपडेट करें</small></span>
         </button>
+
+        ${
+          wCfg.welcomeEnabled
+            ? `<div class="be-welcome-profile-card" data-welcome-profile-card="true">
+                <div class="be-row-between" style="gap:8px;flex-wrap:wrap">
+                  <b style="color:#6B141E;font-size:13px">🙏 Welcome Message (WhatsApp / SMS)</b>
+                  <span class="be-chip ${wMeta.cls}" style="font-size:10px">${esc(wMeta.label)}</span>
+                </div>
+                <p class="be-hint" style="font-size:11.5px;margin:4px 0 8px">निःशुल्क पंजीकरण स्वागत संदेश देखें या सहमति देकर अपने WhatsApp/SMS पर खोलें। PIN कभी नहीं भेजा जाता।</p>
+                <div class="be-row" style="flex-wrap:wrap;gap:6px">
+                  <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="open-welcome-modal">📨 संदेश देखें / भेजें</button>
+                  <button type="button" class="be-btn be-btn--sm" data-act="toggle-welcome-consent">${wConsent ? "✅ सहमति सक्रिय (बदलें)" : "☐ सहमति दें"}</button>
+                </div>
+              </div>`
+            : ""
+        }
       </div>
 
       ${
@@ -249,7 +276,7 @@ export function renderSettings() {
         </div>
         <div class="be-switch-row">
           <div><b>ऐप संस्करण</b><br/><small class="be-hint">नवीनतम वेब ऐप संस्करण</small></div>
-          <span class="be-chip be-chip--green">v4.1.3</span>
+          <span class="be-chip be-chip--green">v${esc(APP_CONFIG.VERSION)}</span>
         </div>
       </div>
     </div>

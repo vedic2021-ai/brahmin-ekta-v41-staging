@@ -1,9 +1,11 @@
 export const APP_CONFIG = {
-  VERSION: "4.2.0",
-  APP_BUILD: "v4.2.0-live1",
+  VERSION: "4.3.0",
+  APP_BUILD: "v4.3.0-welcome1",
   SCHEMA_VERSION: 2,
   ENV: "staging",
   CLOUD_ADAPTER: "firebase-spark",
+  ADMIN_FIXED_MOBILE: "8328891527",
+  ADMIN_FIXED_MOBILE_DISPLAY: "+91 8328891527",
   OFFICIAL_DOMAIN: "https://brahmin-ekta-in.web.app",
   FALLBACK_STAGING_URL: "https://vedic2021-ai.github.io/brahmin-ekta-v41-staging",
   PLANNED_CUSTOM_DOMAIN: "https://brahminekta.in",

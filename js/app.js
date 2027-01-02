@@ -5,8 +5,22 @@
    ============================================================================ */
 
 import { APP_CONFIG } from "./config.js";
-import { esc, uid, cleanMobile } from "./utils/crypto.js";
+import { esc, uid, cleanMobile, isValidMobile, hashPin, verifyPinHash, validatePin, MAX_PIN_ATTEMPTS, LOCKOUT_MS } from "./utils/crypto.js";
 import { uploadImageWithGuard, parseYouTubeId, parseFacebookVideoUrl, inspectVideoUrl, formatBytes } from "./utils/media.js";
+import {
+  DEFAULT_WELCOME_TEMPLATE,
+  WELCOME_STATUS_META,
+  buildWelcomeMessage,
+  buildWhatsAppWelcomeUrl,
+  buildSmsWelcomeUrl,
+  containsSensitivePlaceholder,
+  getWelcomeSettings,
+  getUserWelcomeConsent,
+  setUserWelcomeConsent,
+  recordWelcomeEvent,
+  getLatestWelcomeForUser,
+  isValidWhatsAppMobile,
+} from "./utils/welcome.js";
 import {
   renderIdCardCanvas,
   renderAppointmentLetterCanvas,
@@ -127,6 +141,9 @@ import {
   fbRegisterWithEmail,
   fbSignInWithGoogle,
   fbSendPasswordReset,
+  fbGetAdminSecurityDoc,
+  fbSaveAdminPinHash,
+  fbUpdateAdminPinLock,
 } from "./services/firebase-adapter.js";
 
 import {
@@ -169,7 +186,37 @@ let ui = {
   isInstalled: false,
   isIos: /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream,
   lastTimer: null,
+  adminPinState: {
+    loaded: false,
+    loading: false,
+    pinExists: false,
+    pinObj: null,
+    pinAttempts: 0,
+    lockedUntil: 0,
+    resetMode: false,
+    unlocked: false,
+  },
 };
+
+async function loadCloudAdminPinState() {
+  if (!isCloudMode() || !canAccessAdmin(currentUser())) return;
+  if (ui.adminPinState.loading) return;
+  ui.adminPinState.loading = true;
+  try {
+    const doc = await fbGetAdminSecurityDoc();
+    ui.adminPinState.pinExists = Boolean(doc?.adminPinObj?.hash && doc?.adminPinObj?.salt);
+    ui.adminPinState.pinObj = doc?.adminPinObj || null;
+    ui.adminPinState.pinAttempts = Number(doc?.pinAttempts || 0);
+    ui.adminPinState.lockedUntil = Number(doc?.lockedUntil || 0);
+    ui.adminPinState.loaded = true;
+  } catch (err) {
+    console.warn("loadCloudAdminPinState:", err?.message || err);
+    ui.adminPinState.loaded = true;
+  } finally {
+    ui.adminPinState.loading = false;
+    renderApp();
+  }
+}
 
 function openModal(modalObj) {
   ui.modal = modalObj;
@@ -287,13 +334,13 @@ function setupPwa() {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swRefreshed) return;
       swRefreshed = true;
-      toast("✨ नया संस्करण (v4.2.0) तैयार है — ताज़ा लोड किया गया।");
+      toast(`✨ नया संस्करण (v${APP_CONFIG.VERSION}) तैयार है — ताज़ा लोड किया गया।`);
     });
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register("./sw.js", { updateViaCache: "none" })
         .then((reg) => {
-          console.log("[BRAHMIN EKTA] Service Worker v4.2.0 registered.");
+          console.log(`[BRAHMIN EKTA] Service Worker v${APP_CONFIG.VERSION} registered.`);
           reg.update?.().catch(() => {});
         })
         .catch((err) => {
@@ -459,7 +506,118 @@ function renderModal() {
     `;
     const c = document.getElementById("canvas-share-poster");
     if (c) renderSharePosterCanvas(c, { message: db.settings.shareMessage, url: shareUrl });
+  } else if (ui.modal.type === "welcome") {
+    const db = getDb();
+    const d = ui.modal.data || {};
+    const wCfg = getWelcomeSettings(db.settings);
+    const shareUrl = getOfficialShareUrl(db);
+    const msg = buildWelcomeMessage(wCfg.welcomeTemplate, { name: d.name || "", appUrl: shareUrl });
+    const mobile = cleanMobile(d.mobile || "");
+    const hasMobile = isValidWhatsAppMobile(mobile);
+    const waUrl = hasMobile ? buildWhatsAppWelcomeUrl(mobile, msg) : "";
+    const smsUrl = hasMobile ? buildSmsWelcomeUrl(mobile, msg) : "";
+    const consent = Boolean(d.consent);
+    const statusKey = d.status || "in_app_shown";
+    const sMeta = WELCOME_STATUS_META[statusKey] || WELCOME_STATUS_META.in_app_shown;
+    const logo = db.settings?.logoUrl || "./assets/emblem-round.png";
+    root.innerHTML = `
+      <div class="be-modal-backdrop" data-act="welcome-skip">
+        <div class="be-modal" role="dialog" aria-modal="true" aria-label="BRAHMIN EKTA Welcome Message" style="max-width:460px;overflow:hidden" data-stop-prop>
+          <div class="be-welcome-modal-hero">
+            <img src="${esc(logo)}" alt="BRAHMIN EKTA" />
+            <div style="min-width:0;flex:1">
+              <div style="font-size:11px;font-weight:700;color:#FDE68A;letter-spacing:0.04em">🎉 REGISTRATION सफल</div>
+              <h3 style="margin:2px 0 0;color:#fff;font-size:17px">${esc(db.settings?.appName || "ब्राह्मण एकता")} में स्वागत है!</h3>
+            </div>
+            <button type="button" class="be-modal__close" style="color:#fff" data-act="welcome-skip" aria-label="बंद करें">×</button>
+          </div>
+          <div class="be-modal__body be-stack-sm">
+            <div class="be-row-between" style="flex-wrap:wrap;gap:6px">
+              <span class="be-chip ${sMeta.cls}" data-welcome-status="${esc(statusKey)}">${esc(sMeta.label)}</span>
+              ${hasMobile ? `<small class="be-hint">📱 +91 ${esc(mobile)}</small>` : `<small class="be-hint">📱 नंबर Profile में जोड़ें</small>`}
+            </div>
+
+            <div class="be-welcome-msg-box" data-welcome-message-box="true">${esc(msg)}</div>
+
+            <label class="be-welcome-consent ${d.consentError ? "be-welcome-consent--error" : ""}" id="welcome-consent-label">
+              <input type="checkbox" id="welcome-consent-chk" ${consent ? "checked" : ""} />
+              <span>
+                <b>सहमति:</b> मैं इस Welcome Message को अपने WhatsApp या SMS ऐप में खोलने/भेजने की सहमति देता/देती हूँ।
+                <small>🔒 <b>सुरक्षा गारंटी:</b> आपका PIN कभी WhatsApp या SMS में नहीं भेजा जाता।</small>
+              </span>
+            </label>
+
+            ${d.errorMsg ? `<div class="be-alert be-alert--danger" style="font-size:11.5px"><span>${esc(d.errorMsg)}</span></div>` : ""}
+
+            <div class="be-welcome-actions">
+              ${
+                wCfg.welcomeWhatsAppEnabled && waUrl
+                  ? `<button type="button" class="be-btn be-btn--green be-btn--sm" data-act="welcome-send-wa">📲 WhatsApp पर खोलें</button>`
+                  : `<button type="button" class="be-btn be-btn--sm" disabled title="WhatsApp विकल्प उपलब्ध नहीं या नंबर नहीं है">📲 WhatsApp अनुपलब्ध</button>`
+              }
+              ${
+                wCfg.welcomeSmsEnabled && smsUrl
+                  ? `<button type="button" class="be-btn be-btn--gold-outline be-btn--sm" data-act="welcome-send-sms">💬 SMS Fallback</button>`
+                  : `<button type="button" class="be-btn be-btn--sm" disabled>💬 SMS अनुपलब्ध</button>`
+              }
+            </div>
+
+            <div class="be-row-between" style="flex-wrap:wrap;gap:8px;width:100%">
+              <button type="button" class="be-btn be-btn--sm" data-act="welcome-copy-msg">📋 संदेश कॉपी करें</button>
+              <button type="button" class="be-btn be-btn--primary be-btn--sm" data-act="welcome-skip">${d.fromProfile ? "बंद करें" : "होम पेज पर आगे बढ़ें →"}</button>
+            </div>
+            <p class="be-hint" style="font-size:10.5px;text-align:center;margin:0">₹0 निःशुल्क आधिकारिक तरीका: कोई Paid SMS/WhatsApp API सक्रिय नहीं है। WhatsApp/SMS खुलने के बाद कृपया Send बटन स्वयं दबाएँ।</p>
+          </div>
+        </div>
+      </div>
+    `;
   }
+}
+
+function openWelcomeModalForUser(user, { consent = false, fromProfile = false, channel = "in_app" } = {}) {
+  const db = getDb();
+  const wCfg = getWelcomeSettings(db.settings);
+  if (!wCfg.welcomeEnabled && !fromProfile) {
+    recordWelcomeEvent({
+      userId: user?.id || "",
+      name: user?.name || "",
+      mobile: user?.mobile || "",
+      channel: "system",
+      status: "disabled",
+      consent: false,
+      note: "Admin ने Welcome Message OFF रखा है",
+    });
+    return;
+  }
+  const consentKey = user?.id || cleanMobile(user?.mobile || "");
+  const effectiveConsent = consent || getUserWelcomeConsent(consentKey);
+  if (consentKey && consent) setUserWelcomeConsent(consentKey, true);
+  const existing = fromProfile ? getLatestWelcomeForUser(user?.id, user?.mobile) : null;
+  if (!fromProfile) {
+    recordWelcomeEvent({
+      userId: user?.id || "",
+      name: user?.name || "",
+      mobile: user?.mobile || "",
+      channel,
+      status: "in_app_shown",
+      consent: effectiveConsent,
+      note: effectiveConsent ? "Registration पर दिखाया गया (Consent ON)" : "Registration पर दिखाया गया (Consent प्रतीक्षित)",
+    });
+  }
+  ui.modal = {
+    type: "welcome",
+    data: {
+      userId: user?.id || "",
+      name: user?.name || "",
+      mobile: cleanMobile(user?.mobile || ""),
+      consent: effectiveConsent,
+      consentError: false,
+      errorMsg: "",
+      status: existing?.status || "in_app_shown",
+      fromProfile,
+    },
+  };
+  renderModal();
 }
 
 async function hydrateCanvases(screen) {
@@ -491,8 +649,14 @@ function renderApp() {
   } else if (u && s.view !== "admin" && ["splash", "login", "pin", "register"].includes(s.screen)) {
     s.screen = "home";
   }
+  const isCloud = isCloudMode();
   const view = canAccessAdmin(u) && s.view === "admin" ? "admin" : "user";
+  const needsAdminPinGate = Boolean(view === "admin" && isCloud && !ui.adminPinState.unlocked);
+  if (needsAdminPinGate && !ui.adminPinState.loaded && !ui.adminPinState.loading) {
+    loadCloudAdminPinState();
+  }
   const isAdminRoute = view === "admin" || s.screen === "adminlogin";
+  const showAdminDash = view === "admin" && !needsAdminPinGate;
   const isAuthScreen = !u && ["splash", "login", "pin", "newpin", "register", "adminlogin"].includes(s.screen);
 
   root.classList.toggle("is-admin-portal", isAdminRoute);
@@ -502,13 +666,13 @@ function renderApp() {
 
   root.innerHTML = isAdminRoute
     ? `
-      ${adminStripHtml(view)}
-      ${adminHeaderHtml({ view, isInstalled: ui.isInstalled })}
-      <main class="be-main ${view === "admin" ? "is-admin" : "is-auth"}">
+      ${adminStripHtml(showAdminDash ? "admin" : "login")}
+      ${adminHeaderHtml({ view: showAdminDash ? "admin" : "user", isInstalled: ui.isInstalled })}
+      <main class="be-main ${showAdminDash ? "is-admin" : "is-auth"}">
         ${
-          view === "admin"
+          showAdminDash
             ? renderAdminPanel({ activeMod: s.adminMod, drawerOpen: ui.adminDrawerOpen, params: s.params })
-            : renderScreen("adminlogin", s.params)
+            : renderScreen("adminlogin", { ...s.params, ...ui.adminPinState })
         }
       </main>
     `
@@ -628,6 +792,7 @@ document.addEventListener("click", async (e) => {
       case "logout-keep-admin":
         ui.navHistory = [];
         ui.adminHistory = [];
+        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false };
         logout({ stayOnAdmin: true });
         toast("आप लॉगआउट हो गए। अब अधिकृत Admin खाते से लॉगिन करें।");
         break;
@@ -662,6 +827,126 @@ document.addEventListener("click", async (e) => {
       case "close-modal":
         closeModal();
         break;
+      case "open-welcome-modal": {
+        const u = currentUser();
+        if (u) openWelcomeModalForUser(u, { fromProfile: true });
+        break;
+      }
+      case "toggle-welcome-consent": {
+        const u = currentUser();
+        if (!u) break;
+        const key = u.id || cleanMobile(u.mobile || "");
+        const next = !getUserWelcomeConsent(key);
+        setUserWelcomeConsent(key, next);
+        renderApp();
+        toast(next ? "✅ Welcome Message सहमति सक्रिय की गई।" : "सहमति बंद कर दी गई।");
+        break;
+      }
+      case "welcome-send-wa": {
+        const d = ui.modal?.data;
+        if (!d) break;
+        if (!d.consent) {
+          d.consentError = true;
+          d.errorMsg = "कृपया पहले ऊपर दिए गए Consent Checkbox पर टिक करके सहमति दें।";
+          renderModal();
+          break;
+        }
+        const msg = buildWelcomeMessage(getWelcomeSettings(getDb().settings).welcomeTemplate, { name: d.name || "", appUrl: getOfficialShareUrl(getDb()) });
+        const waUrl = buildWhatsAppWelcomeUrl(d.mobile, msg);
+        if (!waUrl) {
+          d.status = "failed";
+          d.errorMsg = "वैध 10-अंकीय WhatsApp नंबर नहीं मिला। कृपया संदेश कॉपी करके या SMS से भेजें।";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "whatsapp", status: "failed", consent: true, note: "Invalid mobile" });
+          renderModal();
+          break;
+        }
+        try {
+          const w = window.open(waUrl, "_blank", "noopener,noreferrer");
+          if (!w) {
+            d.status = "failed";
+            d.errorMsg = "ब्राउज़र ने Popup ब्लॉक किया। कृपया नीचे 'संदेश कॉपी करें' दबाएँ या Popup Allow करके पुनः प्रयास करें।";
+            recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "whatsapp", status: "failed", consent: true, note: "Popup blocked" });
+          } else {
+            d.status = "whatsapp_opened";
+            d.errorMsg = "";
+            recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "whatsapp", status: "whatsapp_opened", consent: true, note: "Official wa.me opened" });
+            toast("📲 WhatsApp खोला गया! कृपया Send बटन दबाकर संदेश भेजें।");
+          }
+        } catch (err) {
+          d.status = "failed";
+          d.errorMsg = "WhatsApp खोलने में त्रुटि आई। कृपया 'संदेश कॉपी करें' या SMS Fallback चुनें।";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "whatsapp", status: "failed", consent: true, note: String(err?.message || err) });
+        }
+        renderModal();
+        break;
+      }
+      case "welcome-send-sms": {
+        const d = ui.modal?.data;
+        if (!d) break;
+        if (!d.consent) {
+          d.consentError = true;
+          d.errorMsg = "कृपया पहले ऊपर दिए गए Consent Checkbox पर टिक करके सहमति दें।";
+          renderModal();
+          break;
+        }
+        const msg = buildWelcomeMessage(getWelcomeSettings(getDb().settings).welcomeTemplate, { name: d.name || "", appUrl: getOfficialShareUrl(getDb()) });
+        const smsUrl = buildSmsWelcomeUrl(d.mobile, msg);
+        if (!smsUrl) {
+          d.status = "failed";
+          d.errorMsg = "वैध 10-अंकीय मोबाइल नंबर उपलब्ध नहीं है।";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "sms", status: "failed", consent: true, note: "Invalid mobile" });
+          renderModal();
+          break;
+        }
+        try {
+          window.location.href = smsUrl;
+          d.status = "sms_opened";
+          d.errorMsg = "";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "sms", status: "sms_opened", consent: true, note: "Device sms: link opened" });
+          toast("💬 SMS ऐप खोला गया! कृपया अपने डिवाइस से Send करें।");
+        } catch (_) {
+          d.status = "failed";
+          d.errorMsg = "SMS ऐप नहीं खुल सका। कृपया 'संदेश कॉपी करें' बटन इस्तेमाल करें।";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "sms", status: "failed", consent: true, note: "sms: launch failed" });
+        }
+        renderModal();
+        break;
+      }
+      case "welcome-copy-msg": {
+        const d = ui.modal?.data;
+        if (!d) break;
+        const msg = buildWelcomeMessage(getWelcomeSettings(getDb().settings).welcomeTemplate, { name: d.name || "", appUrl: getOfficialShareUrl(getDb()) });
+        const ok = await copyTextReliable(msg);
+        if (ok) {
+          d.status = "copied";
+          d.errorMsg = "";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "copy", status: "copied", consent: d.consent, note: "Clipboard copy fallback" });
+          toast("📋 Welcome Message सफलतापूर्वक कॉपी हुआ!");
+        } else {
+          d.status = "failed";
+          d.errorMsg = "क्लिपबोर्ड कॉपी विफल रहा। कृपया टेक्स्ट को चुनकर मैनुअल कॉपी करें।";
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "copy", status: "failed", consent: d.consent, note: "Clipboard failed" });
+        }
+        renderModal();
+        break;
+      }
+      case "welcome-skip": {
+        const d = ui.modal?.data;
+        if (d && d.status === "in_app_shown" && !d.fromProfile && !d.consent) {
+          recordWelcomeEvent({ userId: d.userId, name: d.name, mobile: d.mobile, channel: "in_app", status: "skipped", consent: false, note: "User closed modal without consent" });
+        }
+        closeModal();
+        renderApp();
+        break;
+      }
+      case "adm-welcome-reset-tpl": {
+        const ta = document.getElementById("adm-welcome-tpl");
+        const prev = document.getElementById("adm-welcome-preview");
+        if (ta) ta.value = DEFAULT_WELCOME_TEMPLATE;
+        if (prev) prev.textContent = buildWelcomeMessage(DEFAULT_WELCOME_TEMPLATE, { name: "पंडित राजेश शर्मा" });
+        toast("↩️ डिफ़ॉल्ट Welcome Message टेक्स्ट वापस आ गया — सेव करना न भूलें।");
+        break;
+      }
       case "fill-demo": {
         const m = btn.dataset.mobile;
         const info = await lookupMobile(m);
@@ -679,9 +964,20 @@ document.addEventListener("click", async (e) => {
         if (pEl) pEl.value = btn.dataset.pin || "";
         break;
       }
+      case "toggle-pwd": {
+        const inp = document.getElementById(btn.dataset.target || "");
+        if (inp) {
+          const show = inp.type === "password";
+          inp.type = show ? "text" : "password";
+          btn.textContent = show ? "🙈" : "👁️";
+          btn.setAttribute("aria-label", show ? "PIN/पासवर्ड छिपाएँ" : "PIN/पासवर्ड दिखाएँ");
+        }
+        break;
+      }
       case "logout":
         ui.navHistory = [];
         ui.adminHistory = [];
+        ui.adminPinState = { loaded: false, loading: false, pinExists: false, pinObj: null, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: false };
         logout();
         toast("आप सफलतापूर्वक लॉगआउट हो गए।");
         break;
@@ -1205,19 +1501,39 @@ document.addEventListener("click", async (e) => {
       case "google-signin": {
         const res = await fbSignInWithGoogle();
         if (res?.profile) {
+          let pendingWa = "";
+          try { pendingWa = cleanMobile(sessionStorage.getItem("be_pending_wa_v1") || ""); sessionStorage.removeItem("be_pending_wa_v1"); } catch (_) {}
+          const isNewUser = Date.now() - Number(res.profile.createdAt || 0) < 30000;
           setCloudSessionUser(res.profile, "user");
           navigate("home", {}, "user");
-          toast(`🙏 स्वागत है, ${res.profile.name}!`);
+          toast(pendingWa ? `🙏 स्वागत है, ${res.profile.name}! WhatsApp (+91 ${pendingWa}) सत्यापित खाते के लिए याद रखा गया।` : `🙏 स्वागत है, ${res.profile.name}!`);
+          if (isNewUser) {
+            openWelcomeModalForUser({ ...res.profile, mobile: res.profile.mobile || pendingWa }, { channel: "in_app" });
+          }
         }
         break;
       }
       case "google-admin-signin": {
         const res = await fbSignInWithGoogle();
         if (!res?.emailVerified) throw new Error("⛔ Admin लॉगिन के लिए Verified Google ईमेल अनिवार्य है।");
-        if (!canAccessAdmin(res.profile)) throw new Error("⛔ इस Google खाते को Admin अधिकार नहीं हैं।");
+        if (!canAccessAdmin(res.profile)) throw new Error(`⛔ केवल अधिकृत Admin नंबर (${APP_CONFIG.ADMIN_FIXED_MOBILE_DISPLAY}) एवं Verified Admin खाते को ही अनुमति है।`);
         setCloudSessionUser(res.profile, "admin");
-        setAdminMod("dashboard");
-        toast("🛡️ Admin Console में स्वागत है!");
+        ui.adminPinState.unlocked = false;
+        ui.adminPinState.resetMode = false;
+        ui.adminPinState.loaded = false;
+        await loadCloudAdminPinState();
+        toast(ui.adminPinState.pinExists ? "🛡️ पहचान सत्यापित! अब अपना 4-अंकीय Admin PIN दर्ज करें।" : "✅ पहचान सत्यापित! कृपया पहली बार अपना नया 4-अंकीय Admin PIN स्वयं सेट करें।");
+        break;
+      }
+      case "admin-pin-reset": {
+        const res = await fbSignInWithGoogle();
+        if (!res?.emailVerified || !canAccessAdmin(res.profile)) {
+          throw new Error("⛔ PIN रीसेट केवल अधिकृत Verified Admin Google खाते से ही संभव है।");
+        }
+        ui.adminPinState.resetMode = true;
+        ui.adminPinState.unlocked = false;
+        renderApp();
+        toast("🔓 पहचान पुनः सत्यापित! अब अपना नया 4-अंकीय Admin PIN सेट करें।");
         break;
       }
       // ---- v4.1.2 USER & ADMIN COMPLETE UPDATE ACTIONS ----
@@ -1374,12 +1690,27 @@ document.addEventListener("input", (e) => {
     if (box) box.innerHTML = videoPreviewMarkup(e.target.value);
     return;
   }
+  if (e.target.id === "adm-welcome-tpl") {
+    const prev = document.getElementById("adm-welcome-preview");
+    if (prev) prev.textContent = buildWelcomeMessage(e.target.value, { name: "पंडित राजेश शर्मा" });
+    return;
+  }
 });
 
 // ============================================================================
 // CASCADING ALL INDIA LOCATION + LIVE IMAGE PREVIEW HANDLERS
 // ============================================================================
 document.addEventListener("change", (e) => {
+  if (e.target.id === "welcome-consent-chk" && ui.modal?.type === "welcome" && ui.modal.data) {
+    const checked = Boolean(e.target.checked);
+    ui.modal.data.consent = checked;
+    ui.modal.data.consentError = false;
+    if (checked) ui.modal.data.errorMsg = "";
+    const key = ui.modal.data.userId || cleanMobile(ui.modal.data.mobile || "");
+    if (key) setUserWelcomeConsent(key, checked);
+    renderModal();
+    return;
+  }
   // Live Profile Photo Preview + Validation (JPG/PNG/WebP, max 5 MB)
   if (e.target.id === "ep-photo") {
     const file = e.target.files?.[0];
@@ -1534,9 +1865,11 @@ document.addEventListener("submit", async (e) => {
           location,
           wantsJoin: Boolean(form.querySelector('[name="joinMembership"]')?.checked),
         });
+        const consent = Boolean(form.querySelector('[name="welcomeConsent"]')?.checked);
         setCloudSessionUser(res.profile, "user");
         navigate("home", {}, "user");
         toast("🎉 पंजीकरण सफल! Verification Email भेजा गया है।");
+        openWelcomeModalForUser(res.profile, { consent, channel: "in_app" });
         break;
       }
       case "email-reset":
@@ -1566,8 +1899,68 @@ document.addEventListener("submit", async (e) => {
         toast("🎉 प्रथम Super Admin खाता बन गया! Admin Console खुला।");
         break;
       }
+      case "user-wa-continue": {
+        const wa = cleanMobile(fd.get("mobile"));
+        const p = String(fd.get("pin") || "").trim();
+        if (!isValidMobile(wa)) throw new Error("कृपया 10 अंकों का वैध भारतीय WhatsApp नंबर दर्ज करें।");
+        if (!/^\d{4,6}$/.test(p)) throw new Error("कृपया 4 से 6 अंकों का PIN दर्ज करें।");
+        try { sessionStorage.setItem("be_pending_wa_v1", wa); } catch (_) {}
+        renderApp();
+        toast(`📱 WhatsApp +91 ${wa} सत्यापित लिंक के लिए तैयार! अब नीचे "Google से तुरंत लॉगिन करें" दबाएँ।`);
+        break;
+      }
+      case "admin-pin-setup": {
+        const u = currentUser();
+        if (!isCloudMode() || !canAccessAdmin(u)) throw new Error("⛔ केवल अधिकृत Verified Admin ही PIN सेट कर सकते हैं।");
+        const np = String(fd.get("newPin") || "").trim();
+        const cp = String(fd.get("confirmPin") || "").trim();
+        if (!/^\d{4}$/.test(np)) throw new Error("Admin PIN ठीक 4 अंकों का होना चाहिए (केवल संख्या)।");
+        const err = validatePin(np, cp, APP_CONFIG.ADMIN_FIXED_MOBILE);
+        if (err) throw new Error(err);
+        const pinObj = await hashPin(np);
+        await fbSaveAdminPinHash({ mobile: APP_CONFIG.ADMIN_FIXED_MOBILE, pinObj });
+        ui.adminPinState = { loaded: true, loading: false, pinExists: true, pinObj, pinAttempts: 0, lockedUntil: 0, resetMode: false, unlocked: true };
+        setAdminMod("dashboard");
+        toast("🎉 आपका नया 4-अंकीय Admin PIN सुरक्षित सेव हो गया! Admin Console खुला।");
+        break;
+      }
+      case "admin-pin-unlock": {
+        const u = currentUser();
+        if (!isCloudMode() || !canAccessAdmin(u)) throw new Error("⛔ अनधिकृत प्रवेश अस्वीकृत।");
+        const enteredMob = cleanMobile(fd.get("mobile"));
+        if (enteredMob !== APP_CONFIG.ADMIN_FIXED_MOBILE) {
+          throw new Error(`⛔ केवल स्थायी अधिकृत Admin नंबर ${APP_CONFIG.ADMIN_FIXED_MOBILE_DISPLAY} को ही अनुमति है।`);
+        }
+        if (ui.adminPinState.lockedUntil > Date.now()) {
+          throw new Error("⛔ लगातार गलत प्रयासों के कारण Admin PIN अस्थायी रूप से लॉक है।");
+        }
+        const enteredPin = String(fd.get("pin") || "").trim();
+        const ok = await verifyPinHash(enteredPin, ui.adminPinState.pinObj);
+        if (!ok) {
+          const attempts = Number(ui.adminPinState.pinAttempts || 0) + 1;
+          const lockedUntil = attempts >= MAX_PIN_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0;
+          ui.adminPinState.pinAttempts = attempts;
+          ui.adminPinState.lockedUntil = lockedUntil;
+          await fbUpdateAdminPinLock({ pinAttempts: attempts, lockedUntil }).catch(() => {});
+          renderApp();
+          throw new Error(lockedUntil
+            ? "⛔ 5 गलत PIN प्रयास — 15 मिनट का सुरक्षा लॉकआउट सक्रिय!"
+            : `❌ गलत PIN! शेष प्रयास: ${MAX_PIN_ATTEMPTS - attempts}/5`);
+        }
+        ui.adminPinState.pinAttempts = 0;
+        ui.adminPinState.lockedUntil = 0;
+        ui.adminPinState.unlocked = true;
+        await fbUpdateAdminPinLock({ pinAttempts: 0, lockedUntil: 0 }).catch(() => {});
+        setAdminMod("dashboard");
+        toast("🛡️ Admin Console में स्वागत है!");
+        break;
+      }
       case "admin-login": {
-        const adm = await loginWithPin(fd.get("mobile"), fd.get("pin"));
+        const mob = cleanMobile(fd.get("mobile"));
+        if (mob !== APP_CONFIG.ADMIN_FIXED_MOBILE) {
+          throw new Error(`⛔ केवल स्थायी अधिकृत Admin नंबर ${APP_CONFIG.ADMIN_FIXED_MOBILE_DISPLAY} को ही अनुमति है।`);
+        }
+        const adm = await loginWithPin(mob, fd.get("pin"));
         if (!canAccessAdmin(adm)) {
           logout({ stayOnAdmin: true });
           throw new Error("⛔ इस खाते को Admin Panel की अनुमति नहीं है।");
@@ -1578,7 +1971,8 @@ document.addEventListener("submit", async (e) => {
       }
       case "register": {
         const location = readLocationFromForm(form, "regloc");
-        await registerUser({
+        const consent = Boolean(form.querySelector('[name="welcomeConsent"]')?.checked);
+        const created = await registerUser({
           mobile: fd.get("mobile"),
           name: fd.get("name"),
           gotra: fd.get("gotra"),
@@ -1589,6 +1983,7 @@ document.addEventListener("submit", async (e) => {
           joinMembership: form.querySelector('[name="joinMembership"]')?.checked,
         });
         toast("🎉 पंजीकरण सफल! ब्राह्मण एकता में आपका स्वागत है।");
+        openWelcomeModalForUser(created, { consent, channel: "in_app" });
         break;
       }
       case "pin-reset-req":
@@ -1601,12 +1996,30 @@ document.addEventListener("submit", async (e) => {
         toast("✅ आपका सुरक्षा PIN सफलतापूर्वक अपडेट हुआ।");
         navigate("account");
         break;
-      case "adm-change-own-pin":
-        await changeOwnPin(fd.get("oldPin"), fd.get("newPin"), fd.get("confirmPin"));
+      case "adm-change-own-pin": {
+        if (isCloudMode()) {
+          const oldP = String(fd.get("oldPin") || "").trim();
+          const newP = String(fd.get("newPin") || "").trim();
+          const cnfP = String(fd.get("confirmPin") || "").trim();
+          if (ui.adminPinState.pinObj) {
+            const ok = await verifyPinHash(oldP, ui.adminPinState.pinObj);
+            if (!ok) throw new Error("❌ वर्तमान Admin PIN गलत है।");
+          }
+          if (!/^\d{4}$/.test(newP)) throw new Error("नया Admin PIN ठीक 4 अंकों का होना चाहिए।");
+          const err = validatePin(newP, cnfP, APP_CONFIG.ADMIN_FIXED_MOBILE);
+          if (err) throw new Error(err);
+          const pinObj = await hashPin(newP);
+          await fbSaveAdminPinHash({ mobile: APP_CONFIG.ADMIN_FIXED_MOBILE, pinObj });
+          ui.adminPinState.pinObj = pinObj;
+          ui.adminPinState.pinExists = true;
+        } else {
+          await changeOwnPin(fd.get("oldPin"), fd.get("newPin"), fd.get("confirmPin"));
+        }
         form.reset();
-        toast("✅ Admin सुरक्षा PIN सफलतापूर्वक बदल गया (Audit Log में दर्ज)!");
+        toast("✅ Admin 4-अंकीय सुरक्षा PIN सफलतापूर्वक बदल गया!");
         setAdminMod("security");
         break;
+      }
       case "edit-profile": {
         const location = readLocationFromForm(form, "eploc");
         let photo = form.querySelector('[name="removePhoto"]')?.checked ? "" : undefined;
@@ -2090,6 +2503,21 @@ document.addEventListener("submit", async (e) => {
         const txt = await file.text();
         const res = importBackupJson(txt);
         toast(`✅ बैकअप Restore हुआ (${res.banners} बैनर, ${res.designations} पदनाम, ${res.posts} पोस्ट — ${res.mode})`);
+        break;
+      }
+      case "adm-welcome-cfg": {
+        const tpl = String(fd.get("welcomeTemplate") || "").trim();
+        if (tpl.length < 10) throw new Error("कृपया कम से कम 10 अक्षरों का वैध Welcome Message लिखें।");
+        if (tpl.length > 2000) throw new Error("Welcome Message 2000 अक्षरों से अधिक नहीं हो सकता।");
+        if (containsSensitivePlaceholder(tpl)) {
+          throw new Error("⛔ सुरक्षा रोक: Welcome Message में {pin}, {password}, {otp} या किसी PIN/Password का उल्लेख नहीं किया जा सकता।");
+        }
+        mutate((d) => {
+          d.settings.welcomeTemplate = tpl === DEFAULT_WELCOME_TEMPLATE ? "" : tpl;
+          d.settings.welcomeUpdatedAt = Date.now();
+        }, "Welcome Message टेक्स्ट अपडेट किया गया");
+        syncPublicSettings();
+        toast("✅ Welcome Message सुरक्षित सेव हो गया!");
         break;
       }
       case "adm-cloudinary-cfg":
