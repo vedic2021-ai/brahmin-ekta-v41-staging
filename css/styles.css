@@ -3196,3 +3196,244 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
 @media (max-width: 820px) {
   .be-adm-pillars { grid-template-columns: 1fr; }
 }
+
+/* ============================================================================
+   v4.2.0-app2 — COMPLETE MOBILE-FIRST APP EXPERIENCE (MOBILE + DESKTOP)
+   1. Centered 480px Mobile-App Canvas on Desktop for BOTH User & Admin Panels
+   2. Highlighted Royal Branding Header (Gold-ringed Logo + Bold नाम + Tagline)
+   3. Strong, Smooth Up-Down Bounce + Saffron/Gold Glow & Pulse INSTALL Button
+   ============================================================================ */
+
+/* Royal ambient backdrop on tablets/desktops framing the Mobile-App Canvas */
+@media (min-width: 520px) {
+  body {
+    background:
+      radial-gradient(circle at 18% 12%, rgba(232, 106, 23, 0.16), transparent 44%),
+      radial-gradient(circle at 82% 88%, rgba(107, 20, 30, 0.18), transparent 46%),
+      linear-gradient(160deg, #F5E6D3 0%, #EAD6C0 50%, #EFE0CC 100%);
+  }
+  #app {
+    width: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    min-height: 100vh;
+    background: #FFFBF4;
+    box-shadow: 0 0 0 1px rgba(107, 20, 30, 0.14), 0 18px 56px rgba(45, 8, 12, 0.28);
+    position: relative;
+    overflow-x: clip;
+  }
+  #toast-root.be-toast-root {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100% - 24px);
+    max-width: 456px;
+  }
+}
+
+/* Always deliver Mobile-App Navigation (even on Desktop Chrome!) */
+.be-desktop-nav { display: none !important; }
+.be-bnav {
+  display: grid !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%);
+  width: 100% !important;
+  max-width: 480px;
+  box-shadow: 0 -6px 22px rgba(45, 8, 12, 0.12);
+}
+
+/* Keep User & Admin mains strictly inside Mobile-App Canvas */
+.be-main,
+.be-main.is-admin,
+.be-main.is-auth {
+  max-width: 480px !important;
+  width: 100%;
+  margin: 0 auto;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.be-main.is-admin {
+  padding-bottom: 32px;
+}
+
+/* Admin Mobile-App layout inside 480px canvas (even on desktop screens!) */
+.be-adm-pillars { grid-template-columns: 1fr !important; }
+.be-admin-shell,
+.be-adm-shell {
+  display: block !important;
+}
+.be-adm-kpis,
+.be-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+.be-adm-sidebar {
+  max-width: 480px;
+}
+.be-admin-hdr__actions {
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.be-admin-hdr__btn span {
+  display: none;
+}
+.be-admin-hdr__btn {
+  padding: 6px 8px;
+  min-width: 34px;
+  justify-content: center;
+}
+.be-admin-hdr__badge {
+  font-size: 9.5px;
+  padding: 3px 6px;
+}
+
+/* Highlighted Royal Branding Header (compact, crisp, bold, NO duplicate Install!) */
+.be-header {
+  background: linear-gradient(115deg, #540C16 0%, #6B141E 48%, #9A3412 100%);
+  border-bottom: 2px solid #FBBF24;
+  box-shadow: 0 5px 18px rgba(58, 9, 15, 0.28);
+}
+.be-header__inner {
+  padding: 8px 10px;
+  gap: 8px;
+  min-height: 62px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+.be-brand {
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.be-brand__logo {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50%;
+  border: 2px solid #FDE047;
+  box-shadow: 0 0 0 2px rgba(232, 106, 23, 0.45), 0 4px 12px rgba(0, 0, 0, 0.35);
+  background: #4A0B13;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.be-brand__title {
+  font-size: 17.5px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.3px;
+  color: #FEF08A !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.42);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.be-brand__sub {
+  display: block !important;
+  font-size: 9.8px !important;
+  font-weight: 700;
+  color: rgba(255, 248, 232, 0.94) !important;
+  line-height: 1.18;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 365px) {
+  .be-brand__logo { width: 38px !important; height: 38px !important; }
+  .be-brand__title { font-size: 15.5px !important; }
+  .be-brand__sub { font-size: 9px !important; }
+}
+.be-header__right {
+  gap: 6px;
+  flex-shrink: 0;
+}
+.be-hdr-icon-btn {
+  width: 35px !important;
+  height: 35px !important;
+  border: 1px solid rgba(254, 240, 138, 0.42);
+  background: rgba(255, 255, 255, 0.14);
+}
+.be-hdr-avatar {
+  width: 35px !important;
+  height: 35px !important;
+  border: 2px solid #FDE047;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Strong, Smooth Up-Down Bounce + Radiant Saffron/Gold Glow on INSTALL Banner */
+@keyframes be-install-bounce-glow {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    box-shadow: 0 4px 14px rgba(232, 106, 23, 0.48), 0 0 0 0 rgba(253, 224, 71, 0.72);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.03);
+    box-shadow: 0 11px 24px rgba(232, 106, 23, 0.68), 0 0 0 9px rgba(253, 224, 71, 0);
+  }
+}
+@keyframes be-install-sweep {
+  0% { transform: translateX(-130%) skewX(-20deg); }
+  55%, 100% { transform: translateX(220%) skewX(-20deg); }
+}
+.be-install-banner {
+  background: linear-gradient(100deg, #430910 0%, #6B141E 45%, #B45309 100%);
+  border-bottom: 2.5px solid #FDE047;
+  padding: 11px 12px;
+  box-shadow: 0 6px 18px rgba(74, 11, 19, 0.26);
+}
+.be-install-banner__inner {
+  max-width: 480px;
+  gap: 10px;
+}
+.be-install-banner__badge {
+  display: none !important;
+}
+.be-install-banner__txt strong {
+  font-size: 13.5px !important;
+  font-weight: 900;
+  color: #FEF08A;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.be-install-banner__txt small {
+  font-size: 11px !important;
+  color: rgba(255, 250, 235, 0.95);
+}
+.be-install-banner__cta {
+  position: relative;
+  overflow: hidden;
+  min-height: 44px;
+  padding: 10px 16px !important;
+  font-size: 12.5px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.45px;
+  border: 2px solid #FEF9C3 !important;
+  background: linear-gradient(135deg, #FDE047 0%, #F59E0B 48%, #EA580C 100%) !important;
+  color: #3B070D !important;
+  border-radius: 999px;
+  animation: be-install-bounce-glow 1.55s ease-in-out infinite !important;
+  will-change: transform, box-shadow;
+}
+.be-install-banner__cta::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: be-install-sweep 2.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.be-install-banner__cta > * {
+  position: relative;
+  z-index: 1;
+}
+.be-install-banner__cta:active {
+  transform: translateY(0) scale(0.96) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .be-install-banner__cta,
+  .be-install-banner__cta::after {
+    animation: none !important;
+  }
+}
+

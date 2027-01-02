@@ -4,6 +4,7 @@
    + All India Location Cascade + Canvas QR/PDF Engine + Web Crypto Auth
    ============================================================================ */
 
+import { APP_CONFIG } from "./config.js";
 import { esc, uid, cleanMobile } from "./utils/crypto.js";
 import { uploadImageWithGuard, parseYouTubeId, parseFacebookVideoUrl, inspectVideoUrl, formatBytes } from "./utils/media.js";
 import {
@@ -237,11 +238,8 @@ function downloadText(filename, content, mime = "text/plain;charset=utf-8") {
 
 function getOfficialShareUrl(db) {
   const configured = String(db?.settings?.appDownloadUrl || "").trim();
-  if (/^https?:\/\//i.test(configured)) return configured;
-  if (/^https?:$/i.test(window.location.protocol || "")) {
-    return `${window.location.origin}${window.location.pathname}`;
-  }
-  return "https://vedic2021-ai.github.io/brahmin-ekta/";
+  if (/^https?:\/\//i.test(configured) && !/github\.io/i.test(configured)) return configured;
+  return APP_CONFIG.OFFICIAL_DOMAIN || "https://brahmin-ekta-in.web.app";
 }
 
 async function copyTextReliable(text) {
@@ -2433,7 +2431,8 @@ async function boot() {
       return;
     }
 
-    const { path, query } = parseHashRoute(window.location.hash || "");
+    const effectiveHash = (window.location.hash || "").trim() || (/(?:^|\/)admin(?:\/|$)/i.test(window.location.pathname || "") ? "#admin" : "");
+    const { path, query } = parseHashRoute(effectiveHash);
     const u = currentUser();
     const s = getSession();
 
