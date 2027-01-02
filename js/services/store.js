@@ -65,6 +65,10 @@ import {
   fbPatchDoc,
   fbDeleteDoc,
   fbPutPublicVerification,
+  fbPutPublicOfficer,
+  fbDeletePublicOfficer,
+  fbCastPollVote,
+  fbAddListingComment,
   fbVerifyPublicCode,
   fbWriteAuditLog,
   fbSubmitPinResetRequest,
@@ -485,7 +489,7 @@ export function subscribePostComments(postId) {
       p.comments = comments;
       markSynced(); emit(false);
     }
-  }).catch((err) => {
+  }, canAccessAdmin(currentUser())).catch((err) => {
     _commentSubs.delete(postId);
     reportCloudErr(err);
   });
@@ -1398,7 +1402,18 @@ export function submitLeaderRequest(type, note) {
     createdAt: Date.now(),
   };
   db.leaderRequests.unshift(req);
-  if (isCloudMode()) runCloud(fbPutDoc("leaderRequests", req.id, req));
+  if (isCloudMode()) {
+    runCloud(fbPutDoc("leaderRequests", req.id, {
+      id: req.id,
+      userId: req.userId,
+      userName: String(req.userName || "").slice(0, 120),
+      subject: String(type || "").slice(0, 200),
+      message: String(note || "").slice(0, 2000),
+      status: "open",
+      adminNote: "",
+      createdAt: req.createdAt,
+    }));
+  }
   emit();
 }
 
@@ -1430,7 +1445,7 @@ export function createPost({ title, body, image, videoUrl, videoType, kind = "po
   };
   db.posts.unshift(post);
   if (isCloudMode()) {
-    const { comments, ...cloudPost } = post;
+    const { comments, reports, ...cloudPost } = post;
     runCloud(fbPutDoc("posts", post.id, cloudPost));
   }
   addAudit("नई पोस्ट बनाई", post.title || post.id);
@@ -1479,7 +1494,21 @@ export function reportPost(postId, reason = "अनुचित सामग्�
   p.reports = p.reports || [];
   if (!p.reports.some((r) => r.userId === u.id)) {
     p.reports.push({ userId: u.id, reason, at: Date.now() });
-    if (isCloudMode()) runCloud(fbPatchDoc("posts", postId, { reports: [...p.reports] }));
+    if (isCloudMode()) {
+      const rptId = uid("rpt");
+      runCloud(fbPutDoc("reports", rptId, {
+        id: rptId,
+        userId: u.id,
+        userName: String(u.name || "").slice(0, 120),
+        targetType: "post",
+        targetId: String(postId).slice(0, 128),
+        reason: String(reason || "अनुचित सामग्री").slice(0, 300),
+        details: String(p.title || "").slice(0, 2000),
+        status: "pending",
+        adminNote: "",
+        createdAt: Date.now(),
+      }));
+    }
   }
   emit();
 }
@@ -1501,8 +1530,9 @@ export function deletePost(postId) {
 export function submitReport({ category, subject, description }) {
   const u = currentUser();
   if (!u) throw new Error("कृपया पहले लॉगिन करें।");
+  const id = isCloudMode() ? uid("rpt") : `BE-RPT-${db.nextReportSeq++}`;
   const rpt = {
-    id: `BE-RPT-${db.nextReportSeq++}`,
+    id,
     userId: u.id,
     userName: u.name,
     category,
@@ -1514,7 +1544,20 @@ export function submitReport({ category, subject, description }) {
     createdAt: Date.now(),
   };
   db.reports.unshift(rpt);
-  if (isCloudMode()) runCloud(fbPutDoc("reports", rpt.id, rpt));
+  if (isCloudMode()) {
+    runCloud(fbPutDoc("reports", rpt.id, {
+      id: rpt.id,
+      userId: u.id,
+      userName: String(u.name || "").slice(0, 120),
+      targetType: String(category || "complaint").slice(0, 40),
+      targetId: "",
+      reason: String(rpt.subject || "").slice(0, 300),
+      details: String(rpt.description || "").slice(0, 2000),
+      status: "pending",
+      adminNote: "",
+      createdAt: rpt.createdAt,
+    }));
+  }
   addNotification("शिकायत दर्ज", `आपकी शिकायत (${rpt.id}) प्राप्त हो गई है।`, `user:${u.id}`, "info");
   emit();
   return rpt;
@@ -2161,7 +2204,7 @@ export function addListingComment(id, text, parentId = "") {
     createdAt: Date.now(),
   };
   x.comments.push(c);
-  if (isCloudMode()) runCloud(fbPatchDoc("listings", id, { comments: x.comments }));
+  if (isCloudMode()) runCloud(fbAddListingComment(id, c));
   emit();
   return c;
 }
@@ -2235,7 +2278,10 @@ export function addPoll({ heading, subject, question, durationHours = 24, startA
   };
   if (!Array.isArray(db.polls)) db.polls = [];
   db.polls.unshift(poll);
-  if (isCloudMode()) runCloud(fbPutDoc("polls", poll.id, poll));
+  if (isCloudMode()) {
+    const { voters: _v, ...publicPoll } = poll;
+    runCloud(fbPutDoc("polls", poll.id, publicPoll));
+  }
   addAudit(`नया Election/Poll बनाया (${cleanOpts.length} उम्मीदवार)`, poll.heading);
   emit();
   return poll;
@@ -2317,7 +2363,7 @@ export function castPollVote(pollId, optionId) {
   if (!opt) throw new Error("अमान्य विकल्प।");
   opt.votes = (opt.votes || 0) + 1;
   p.voters[u.id] = optionId;
-  if (isCloudMode()) runCloud(fbPatchDoc("polls", pollId, { options: p.options, voters: p.voters }));
+  if (isCloudMode()) runCloud(fbCastPollVote(pollId, u.id, optionId));
   emit();
   return p;
 }
@@ -2392,6 +2438,11 @@ export function adminAppointOfficer({ userId, designation, level = "District", b
     db.leaderApps.push(existing);
   }
   normalizeOfficerOrders();
+  if (isCloudMode()) {
+    runCloud(fbPutDoc("leaderApps", existing.id, existing));
+    runCloud(fbPutPublicOfficer(existing));
+    runCloud(fbPatchDoc("users", u.id, { role: u.role, officerNo: u.officerNo, isMember: u.isMember, memberStatus: u.memberStatus, memberNo: u.memberNo, memberSince: u.memberSince }));
+  }
   addAudit("पदाधिकारी नियुक्त किया गया (ID Card स्वतः अपडेट)", `${u.name} → ${cleanDesig}`);
   addNotification("पदाधिकारी नियुक्ति 🎉", `बधाई ${u.name}! आपको ${cleanDesig} नियुक्त किया गया है। आपका डिजिटल ID कार्ड स्वतः अपडेट हो गया है।`, `user:${u.id}`, "success");
   emit();
@@ -2408,6 +2459,10 @@ export function adminUpdateOfficer(appId, patch) {
   if (u) {
     if (patch.userName) u.name = String(patch.userName).trim();
     if (patch.photo) u.photo = patch.photo;
+  }
+  if (isCloudMode()) {
+    runCloud(fbPutDoc("leaderApps", app.id, app));
+    runCloud(fbPutPublicOfficer(app));
   }
   addAudit("पदाधिकारी प्रोफ़ाइल अपडेट की", `${app.userName} (${app.designation})`);
   emit();
@@ -2427,6 +2482,12 @@ export function moveOfficerOrder(appId, dir = -1) {
   approved[idx].order = approved[swap].order;
   approved[swap].order = temp;
   normalizeOfficerOrders();
+  if (isCloudMode()) {
+    runCloud(fbPatchDoc("leaderApps", approved[idx].id, { order: approved[idx].order }));
+    runCloud(fbPatchDoc("leaderApps", approved[swap].id, { order: approved[swap].order }));
+    runCloud(fbPutPublicOfficer(approved[idx]));
+    runCloud(fbPutPublicOfficer(approved[swap]));
+  }
   addAudit(`पदाधिकारी क्रम बदला (${dir < 0 ? "ऊपर" : "नीचे"})`, approved[swap]?.userName || appId);
   emit();
 }
@@ -2442,6 +2503,7 @@ export function removeOfficer(appId) {
   normalizeOfficerOrders();
   if (isCloudMode()) {
     runCloud(fbPatchDoc("leaderApps", app.id, { status: "revoked" }));
+    runCloud(fbDeletePublicOfficer(app.id));
     if (u) runCloud(fbPatchDoc("users", u.id, { role: u.role }));
   }
   addAudit("पदाधिकारी पद हटाया गया (ID Card पुनः सदस्य)", `${app.userName} (${app.designation})`);
@@ -3078,7 +3140,10 @@ export function adminSaveFullMember(userId, patch = {}) {
       status: target.status, role: target.role, officerNo: target.officerNo || "",
     }));
     for (const a of db.leaderApps || []) {
-      if (a.userId === target.id) runCloud(fbPutDoc("leaderApps", a.id, a));
+      if (a.userId === target.id) {
+        runCloud(fbPutDoc("leaderApps", a.id, a));
+        runCloud(fbPutPublicOfficer(a));
+      }
     }
     for (const al of db.appointmentLetters || []) {
       if (al.userId === target.id) runCloud(fbPutDoc("appointmentLetters", al.id, al));
