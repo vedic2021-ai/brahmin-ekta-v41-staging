@@ -1,6 +1,6 @@
 export const APP_CONFIG = {
-  VERSION: "4.5.4",
-  APP_BUILD: "v4.5.4-multisync",
+  VERSION: "4.5.5",
+  APP_BUILD: "v4.5.5-admininstall",
   FRESH_RESET_EPOCH: "v4.4.0-fresh-1",
   SCHEMA_VERSION: 2,
   ENV: "staging",

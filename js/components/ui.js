@@ -141,11 +141,7 @@ export function adminHeaderHtml({ view, isInstalled = false }) {
           </span>
         </button>
         <div class="be-admin-hdr__actions">
-          ${
-            !isInstalled
-              ? `<button type="button" class="be-admin-hdr__btn is-install" id="adm-install-btn" data-act="pwa-install" title="Admin App को Home Screen पर Install करें">${icon("download", 14)} <span>INSTALL</span></button>`
-              : ``
-          }
+          <button type="button" class="be-admin-hdr__btn ${isInstalled ? "is-installed" : "is-install"}" id="adm-install-btn" data-act="admin-pwa-install" aria-label="${isInstalled ? "Admin App पहले से Install है" : "Admin App Install करें"}" title="${isInstalled ? "App पहले से Installed है — विवरण देखें" : "Admin App को Mobile/Desktop पर Install करें"}">${icon(isInstalled ? "check" : "download", 14)} <span>${isInstalled ? "INSTALLED" : "INSTALL"}</span></button>
           <button type="button" class="be-admin-hdr__btn is-link" id="adm-access-link-btn" data-act="open-admin-access-link" title="सुरक्षित Admin Access Link Copy/Share करें">🔗 <span>Admin Link</span></button>
           ${
             isAdm
@@ -961,20 +957,24 @@ export function adminUserEditModalHtml(u, actor) {
   `;
 }
 
-export function installGuideModalHtml({ canPrompt, isIos, isInstalled }) {
+export function installGuideModalHtml({ canPrompt, isIos, isInstalled, isAdmin = false }) {
   const logo = brandLogoUrl();
+  const titleTxt = isAdmin ? "📲 ब्राह्मण एकता Admin App इंस्टॉल करें" : "📲 ब्राह्मण एकता ऐप इंस्टॉल करें";
+  const subTxt = isAdmin
+    ? "ब्राह्मण एकता Admin नियंत्रण केंद्र (/#admin)"
+    : "ब्राह्मण एकता — असली वेब ऐप (PWA)";
   return `
     <div class="be-modal-backdrop" data-act="close-modal">
-      <div class="be-modal" role="dialog" aria-modal="true" aria-label="ब्राह्मण एकता ऐप इंस्टॉल करें" data-stop-prop>
+      <div class="be-modal" role="dialog" aria-modal="true" aria-label="${esc(titleTxt)}" data-stop-prop>
         <div class="be-modal__head">
-          <h3>📲 ब्राह्मण एकता ऐप इंस्टॉल करें</h3>
+          <h3>${titleTxt}</h3>
           <button type="button" class="be-modal__close" data-act="close-modal" aria-label="बंद करें">×</button>
         </div>
         <div class="be-modal__body">
           <div class="be-row" style="justify-content:center;text-align:center;flex-direction:column">
             <img src="${esc(logo)}" width="76" height="76" alt="ब्राह्मण एकता" style="border-radius:50%;border:3px solid #D4AF37;object-fit:cover" />
-            <b style="color:#4A0B13;font-size:17px">ब्राह्मण एकता — असली वेब ऐप (PWA)</b>
-            <p class="be-hint">एक बार इंस्टॉल करने पर यह सीधे आपके मोबाइल की होम स्क्रीन पर ऐप की तरह खुलता है — बिना Play Store के, बिल्कुल निःशुल्क!</p>
+            <b style="color:#4A0B13;font-size:17px">${esc(subTxt)}</b>
+            <p class="be-hint">${isAdmin ? "एक बार इंस्टॉल करने पर Admin Panel सीधे आपके मोबाइल/कंप्यूटर की होम स्क्रीन से ऐप की तरह खुलेगा।" : "एक बार इंस्टॉल करने पर यह सीधे आपके मोबाइल की होम स्क्रीन पर ऐप की तरह खुलता है — बिना Play Store के, बिल्कुल निःशुल्क!"}</p>
           </div>
 
           ${

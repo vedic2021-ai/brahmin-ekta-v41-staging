@@ -325,15 +325,17 @@ function closeModal({ fromPopState = false } = {}) {
   }
 }
 
-// Detect standalone installed PWA mode
+// Detect standalone installed PWA mode (real browser signals first!)
 function checkInstalled() {
-  let savedInstalled = false;
-  try { savedInstalled = localStorage.getItem("be_pwa_installed_v1") === "1"; } catch (_) {}
-  ui.isInstalled =
-    savedInstalled ||
+  const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: minimal-ui)").matches ||
     window.navigator.standalone === true ||
     document.referrer.includes("android-app://");
+  ui.isInstalled = Boolean(isStandalone);
+  if (isStandalone) {
+    try { localStorage.setItem("be_pwa_installed_v1", "1"); } catch (_) {}
+  }
 }
 
 function toast(msg, ms = 2600) {
@@ -462,6 +464,8 @@ function setupPwa() {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     ui.deferredPrompt = e;
+    ui.isInstalled = false;
+    try { localStorage.removeItem("be_pwa_installed_v1"); } catch (_) {}
     console.log("[BRAHMIN EKTA] Real PWA beforeinstallprompt captured!");
     const ae = document.activeElement;
     const isTypingInForm = ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && ae.closest("form");
@@ -484,21 +488,52 @@ function setupPwa() {
 }
 
 async function triggerRealInstall() {
+  checkInstalled();
+  if (ui.isInstalled) {
+    openModal({ type: "install", data: { isAdmin: false } });
+    return;
+  }
   if (ui.deferredPrompt) {
     ui.deferredPrompt.prompt();
     const { outcome } = await ui.deferredPrompt.userChoice;
     if (outcome === "accepted") {
       toast("इंस्टॉलेशन प्रारंभ हुआ...");
     } else {
-      toast("आप कभी भी हेडर के Install बटन से इंस्टॉल कर सकते हैं।");
+      toast("आप कभी भी Install बटन से इंस्टॉल कर सकते हैं।");
     }
     ui.deferredPrompt = null;
     ui.modal = null;
     renderApp();
   } else {
-    ui.modal = { type: "install" };
-    renderModal();
+    openModal({ type: "install", data: { isAdmin: false } });
   }
+}
+
+async function triggerAdminInstall() {
+  checkInstalled();
+  if (ui.isInstalled) {
+    toast("✅ यह ऐप पहले से इंस्टॉल है!");
+    openModal({ type: "install", data: { isAdmin: true } });
+    return;
+  }
+  if (ui.deferredPrompt) {
+    try {
+      await ui.deferredPrompt.prompt();
+      const { outcome } = await ui.deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        toast("📲 Admin App इंस्टॉलेशन प्रारंभ हुआ...");
+      } else {
+        toast("आप कभी भी Admin Header के INSTALL बटन से इंस्टॉल कर सकते हैं।");
+      }
+      ui.deferredPrompt = null;
+      ui.modal = null;
+      renderApp();
+      return;
+    } catch (_) {
+      ui.deferredPrompt = null;
+    }
+  }
+  openModal({ type: "install", data: { isAdmin: true } });
 }
 
 // ============================================================================
@@ -555,6 +590,7 @@ function renderModal() {
       canPrompt: Boolean(ui.deferredPrompt),
       isIos: ui.isIos,
       isInstalled: ui.isInstalled,
+      isAdmin: Boolean(ui.modal.data?.isAdmin),
     });
   } else if (ui.modal.type === "banner") {
     root.innerHTML = bannerModalHtml(ui.modal.data);
@@ -1027,11 +1063,14 @@ document.addEventListener("click", async (e) => {
         ui.adminDrawerOpen = !ui.adminDrawerOpen;
         renderApp();
         break;
+      case "admin-pwa-install":
+        await triggerAdminInstall();
+        break;
       case "pwa-install":
         if (ui.deferredPrompt && !ui.isInstalled) {
           await triggerRealInstall();
         } else {
-          openModal({ type: "install" });
+          openModal({ type: "install", data: { isAdmin: false } });
         }
         break;
       case "pwa-prompt-now":

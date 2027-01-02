@@ -3788,10 +3788,29 @@ details[open] > .be-adm-add-summary::after { transform: rotate(180deg); }
 }
 .be-profile-gate-item.is-done { border-color: #86EFAC; background: #F0FDF4; color: #166534; }
 .be-profile-gate-item.is-miss { border-color: #FCA5A5; background: #FEF2F2; color: #991B1B; }
+.be-admin-hdr__btn.is-install,
+.be-admin-hdr__btn.is-installed,
+.be-admin-hdr__btn.is-link {
+  padding: 5px 9px;
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.be-admin-hdr__btn.is-install span,
+.be-admin-hdr__btn.is-installed span,
+.be-admin-hdr__btn.is-link span {
+  display: inline;
+}
 .be-admin-hdr__btn.is-install {
   background: linear-gradient(135deg, #FDE68A, #D4AF37);
   color: #4A0B13;
   border-color: #FDE68A;
+  font-weight: 800;
+}
+.be-admin-hdr__btn.is-installed {
+  background: linear-gradient(135deg, #16A34A, #15803D);
+  color: #FFFFFF;
+  border-color: #86EFAC;
   font-weight: 800;
 }
 .be-admin-hdr__btn.is-link {
